@@ -23,6 +23,18 @@
   - output ของ MQTT smoke test (MQTT → FastAPI → PostgreSQL → REST API) และ `/api/v1/health` หลังทดสอบ
   - เวอร์ชันของเครื่องมือและสภาพแวดล้อมแยกที่ใช้เก็บหลักฐาน
 - `docs/DEMO_RUNBOOK.md` คู่มือเดโมสั้น: ขอบเขตที่ต้องบอกผู้ชมก่อนเริ่ม, การเตรียมระบบแยกจากฐานพัฒนา, preflight, ลำดับเดโม 3–5 นาที และ fallback เมื่อระบบ live ล้ม ซึ่งเปิดไฟล์หลักฐานและบอกผู้ชมว่าเป็นหลักฐานที่บันทึกไว้ ไม่ใช่ค่าวัดสด (V-2)
+- `docs/GW-2_LORA_PROTOCOL.md` ร่างโปรโตคอล LoRa P2P ระหว่าง Field Node กับ Gateway (ESP32 + EBYTE E22-900T22D) เจ้าของโครงการอนุมัติแนวทาง D-1 ถึง D-17 แล้ว (D-4 แบบมีเงื่อนไข) ไม่มีผลทดสอบฮาร์ดแวร์ และไม่เปลี่ยน contract โค้ด หรือฐานข้อมูล (GW-2) ในร่างมี:
+  - รูปแบบ frame แบบ binary พร้อมตัวอย่าง hex และ CRC สำหรับใช้ทดสอบ
+  - การลงทะเบียน node, ความเป็นเจ้าของ Gateway และทางเลือก ACK/retry
+  - `message_id` ที่สร้างจาก `epoch`, `boot_id` และ `seq` เพื่อกันข้อมูลซ้ำ และการคำนวณเวลาที่วัดจากอายุของค่า
+  - คิวของ Gateway, RSSI และ packet loss, การ map เข้า contract v1.0 และ contract v1.1 ที่อนุมัติแล้ว (6 field)
+  - security, แผนทดสอบ และเกณฑ์รับงาน
+  - การใส่ binding และ key ทาง USB ตามเงื่อนไขของ D-4, การตรวจข้อมูลด้วยสรุป binding ที่ Gateway รายงานใน status, ขั้นตอนตามวงจรชีวิต และการยกเลิก (D-15 ถึง D-17)
+  - แก้ตาม Technical Audit: กัน replay ที่ Gateway แยกตาม `device_id` และ `binding_epoch`, ยืนยันฝั่ง node หลัง provisioning, ข้อมูล S0 อยู่ใน test environment แยก, ห้ามส่งคลื่นจริงจนกว่า Q-1 จะได้คำตอบ และแยกเกณฑ์ของเอกสาร การ implement และการทดสอบวิทยุ
+  - golden test vector ของ S2 (MIC) และ `key_fp` พร้อมสคริปต์ตรวจซ้ำ `docs/gw-2/test_vectors.py` ซึ่งใช้แค่ standard library
+  - คำตอบของเจ้าของโครงการต่อ Q-15 ถึง Q-18 (12 พ.ย. 2569): ข้อมูล S0 ส่งผ่าน broker ทดสอบบน LAN ที่มี authentication และ ACL แยกจาก production และใช้ `source: "test"`, ค่าตั้งต้นชั่วคราวของการกัน replay และการยืนยัน node ที่ต้องวัดและทบทวนก่อนใช้งานจริง, ก่อน Q-1 ทำได้เฉพาะงานที่ไม่ส่งคลื่นพร้อมข้อป้องกัน และ frame แรกของ `binding_epoch` ใหม่เป็นฐานของฝนพร้อมตารางกรณีทดสอบ เพิ่มคำถาม Q-19 เรื่อง state ของฝนที่เสีย
+  - NEXT_TASKS: บันทึกในงาน BE-3 ว่า topic v1 กับ G-2 และ broker ทดสอบบน LAN ต้องตกลงร่วมกันใน Q-11 (ยังไม่แก้ ACL) และแก้ GW-4 ให้ publish ข้อมูลตัวอย่างเป็น `source: "test"`
+  - ความสามารถของ E22 อ้างอิงจากคู่มือของผู้ผลิต revision 1.3 ซึ่งไม่มีวิธีอ่าน SNR และไม่ได้ระบุ ACK หรือ CRC ที่ผู้ใช้พึ่งได้
 
 ### Changed
 - UI ของ Dashboard และหน้ากราฟจัดตาม Figma "AgriTwin — Mobile UI Concept | Research Proposal" ของเจ้าของโปรเจกต์ (Screen 01 Home, Screen 04 Sensor): ค่าใน `tokens.dart` มาจากเฟรม Design Tokens ของไฟล์นั้นแทนค่าชั่วคราว (ยังไม่ใช่ Kaset App ซึ่งรอภาพอ้างอิงในงาน UI-1) ส่วนที่ Figma มีแต่ระบบยังไม่มีข้อมูล เช่น พยากรณ์อากาศ ตัวเลือกฟาร์ม แบตเตอรี่/RSSI และแถบเมนูล่าง ไม่ได้ทำ และไม่ใส่ข้อมูลตัวอย่างแทน (UI-2)
@@ -63,6 +75,7 @@
 ### ข้อจำกัดที่พบเพิ่ม
 - ดูหัวข้อ "ปัญหาที่รู้แล้ว" ใน `docs/NEXT_TASKS.md`: `localhost` ช้าบน Windows, มือถือจริงต้องรัน uvicorn ด้วย `--host 0.0.0.0`, พอร์ต Docker เปิดบนทุก interface, deprecation warning ของ Starlette และ release build ยังใช้ `http://` ได้
 - หลักฐาน V-2: ภาพ Dashboard ขอบขวาขาดเพราะภาพแคบกว่าความกว้างที่หน้าเว็บจัด layout (ค่าที่อ้างในหลักฐานยังอ่านได้) และจับภาพใหม่ให้ตรงผลเดิมไม่ได้ เพราะฐานเดโมอยู่ใน tmpfs ที่ถูกลบไปพร้อม container แล้ว จึงคงภาพเดิมไว้โดยไม่แก้ไข ส่วน release web build เตือนว่าหา font `CupertinoIcons` ไม่พบ แต่ build สำเร็จ ดู `docs/evidence/s1/README.md` และงาน V-2 ใน `docs/NEXT_TASKS.md`
+- `seq` ที่เกิน 2,147,483,647 บันทึกไม่ได้ เพราะ contract ไม่จำกัดค่าสูงสุด แต่คอลัมน์ในฐานข้อมูลเป็น `INTEGER` ข้อความนั้นไม่ไปที่ `ingest_rejects` แต่ถูกนับเป็น `errors` เจ้าของโครงการอนุมัติให้เปลี่ยนคอลัมน์เป็น `BIGINT` แล้ว (D-11) แต่ยังไม่ได้ทำ migration (ดู "ปัญหาที่รู้แล้ว" ใน `docs/NEXT_TASKS.md`)
 
 ## v0.1.0 — 2026-11-09 — Vertical Slice 1 (simulated data)
 

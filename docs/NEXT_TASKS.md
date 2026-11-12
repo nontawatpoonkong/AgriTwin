@@ -46,6 +46,7 @@
 - **`message_id` จาก `devEui` + `fCnt` อาจชนกัน:** `ARCHITECTURE.md` (แบบ B) เสนอแบบนี้ แต่ frame counter เริ่มนับใหม่หลัง rejoin หรือ reboot ค่าใหม่จะถูกทิ้งเป็น duplicate ควรใช้ id ของ uplink จาก network server หรือเติมส่วนที่เปลี่ยนทุก session (ดู `docs/GW-1_GATEWAY_PLAN.md` หัวข้อ 1)
 - **กราฟจาก simulator ดูเป็นกลุ่มแท่ง:** ข้อมูล dev มีช่วงที่ simulator ไม่ได้รันหลายชั่วโมง กราฟจึงไม่ลากเส้นข้ามช่วงนั้น (ตั้งใจ ไม่ใช่บั๊ก)
 - **ไฟล์ generated ขึ้น modified:** `flutter pub get` เขียน `app/windows/flutter/generated_*` ใหม่ด้วย LF ทำให้ `git status` ขึ้น modified ทั้งที่เนื้อหาไม่เปลี่ยน แก้ได้ด้วย rule ใน `.gitattributes`
+- **`seq` ที่เกิน 2,147,483,647 บันทึกไม่ได้:** contract รับ `seq` เป็นจำนวนเต็ม ≥ 0 โดยไม่จำกัดค่าสูงสุด แต่คอลัมน์ `telemetry_messages.seq` เป็น `INTEGER` ข้อความที่ `seq` เกินจะไม่ถูกเก็บ ไม่ไปที่ `ingest_rejects` และถูกนับเป็น `errors` ใน `/api/v1/health` ตอนนี้ simulator นับจาก 0 จึงยังไม่เจอ เจ้าของโครงการอนุมัติให้เปลี่ยนคอลัมน์เป็น `BIGINT` แล้ว (D-11 ใน `docs/GW-2_LORA_PROTOCOL.md`) แต่ยังไม่ได้ทำ migration
 
 ## ลำดับงานแนะนำ (ช่วงเวลาที่ยังใช้ Claude ได้อีกราว 6 วัน และสอบหัวข้อ 14 พ.ย.)
 
@@ -56,7 +57,7 @@
 | 3 | GW-1 (คุยกับคนทำ Hardware), BE-1 | ตัดสินเส้นทาง Gateway และเพิ่ม API ประวัติ |
 | 4 | APP-1, BE-2 | กราฟย้อนหลังและหน้าดูข้อมูลที่ถูก reject |
 | 5 (13 พ.ย.) | เตรียม demo สอบหัวข้อ | ใช้ข้อมูลจำลองที่ติดป้ายชัดเจน และไม่อ้างว่าระบบเสร็จ |
-| 6 | GW-2, BE-3 | contract v1.1 (RSSI/SNR) และ MQTT auth |
+| 6 | GW-2, BE-3 | contract v1.1 (6 field ตาม D-11 เช่น RSSI, attempt และ binding_epoch) และ MQTT auth |
 
 ## P0 — ยืนยัน Slice 1
 
@@ -103,6 +104,8 @@
   ผล (10 พ.ย. 2569): `from` รวมขอบ `to` ไม่รวมขอบ, `limit` ค่าเริ่มต้น 1000 (1–5000), ข้อมูลเกิน limit ได้ค่าล่าสุดพร้อม `truncated`, 404/422 ตามเอกสาร มี test 21 ข้อ (pytest รวม 55 ข้อ) และ pytest จะหยุดเองถ้า `TEST_DATABASE_URL` ไม่ได้ชี้ไปที่ฐาน `*_test`
 - [ ] **BE-2 Rejects API** `GET /api/v1/ingest/rejects?limit=50` สำหรับ debug ตอนต่อ Gateway จริง
 - [ ] **BE-3 MQTT auth + ACL** ตั้ง Mosquitto ให้ใช้ `password_file` + `acl_file` โดย gateway publish ได้เฉพาะ `agritwin/+/devices/+/telemetry` และ backend subscribe ได้ ใส่ secret ใน `.env` เท่านั้น
+  - **ต้องปรับร่วมกับ GW-2 ภายใต้ Q-11 (บันทึก 12 พ.ย. 2569 ยังไม่แก้ ACL):** ข้อความของงานนี้และตัวอย่าง ACL ในแผน BE-3 ใช้ topic v1 (`agritwin/+/devices/+/telemetry`) แต่ GW-2 อนุมัติให้ Gateway จริงใช้ topic G-2 (D-5) `agritwin/{env}/gateways/{gateway_id}/devices/{device_id}/telemetry` ส่วน simulator และ smoke test ยังใช้ topic v1 รูปแบบ ACL ต้องตกลงกับผู้ทำ BE-3 ก่อนแก้
+  - **broker ทดสอบบน LAN (GW-2 Q-15):** Gateway ทดสอบต้องส่งข้อมูล S0 ผ่าน broker ทดสอบบน LAN ที่มี authentication และ ACL แยกจาก production และห้าม anonymous บน LAN ซึ่งแผน BE-3 ยังไม่มี (BE3-D05 ให้ anonymous เฉพาะ broker ทดสอบที่เข้าได้จาก `127.0.0.1`) รายละเอียดและ TLS ตกลงใน Q-11
 - [ ] **BE-4 Farm / Plot / Device assignment** (S3) ทำ migration 0002 + CRUD + audit fields และผูก device กับ plot ตามช่วงเวลา
 - [ ] **BE-5 ตาราง latest** เมื่อ `sensor_readings` มีมากกว่า ~1 ล้านแถว หรือ `/dashboard/latest` ช้ากว่า 200 ms
 - [ ] **BE-6 รวมข้อมูลย้อนหลังเป็นช่วง** (ข้อเสนอจาก BE-1) เพิ่มพารามิเตอร์ เช่น `bucket=1h` ให้ History API ส่งค่าเฉลี่ย/ต่ำสุด/สูงสุดต่อช่วง เพื่อให้กราฟ 7 วันครอบคลุมทั้งช่วงแม้ข้อมูลเกิน 5000 ค่า และยังบอกได้ว่าแต่ละช่วงมีข้อมูลที่ไม่ใช่ `gateway` หรือไม่
@@ -119,10 +122,16 @@
   - **ในแผนมี:** สิ่งที่ backend รับได้ตอนนี้, ตารางเปรียบเทียบ serial LoRa กับ LoRaWAN, เกณฑ์ทดสอบ 500 ม.–1 กม. ตามแผนจัดซื้อ, checklist และคำถาม 12 ข้อสำหรับคนทำ Hardware
   - **สิ่งที่รออยู่:** คำตอบจากคนทำ Hardware
   - **เอกสารยังไม่ตรงกัน:** แผน Sprint S2 ใช้ serial bridge ส่วนแผนจัดซื้อให้ LoRaWAN เป็นหลัก
-- [ ] **GW-2 Contract v1.1: link quality** เพิ่ม `link: {rssi, snr}` แบบไม่บังคับ เพื่อทดสอบระยะ 500 ม.–1 กม. ตามแผน (แผนจัดซื้อขอ data rate, frame counter, แรงดันแบตเตอรี่ และ `gateway_id` ด้วย ให้ตัดสินพร้อม BE-7)
+  - **ตัดสินแล้ว (12 พ.ย. 2569):** เจ้าของโครงการเลือก LoRa P2P ด้วย EBYTE E22-900T22D และใช้ ESP32 ทั้ง Field Node และ Gateway โดย Gateway publish MQTT เอง (ต่างจากแผนจัดซื้อหัวข้อ 5.2) โปรโตคอลอยู่ใน GW-2
+- [ ] **GW-2 โปรโตคอล LoRa P2P และ contract v1.1** ออกแบบโปรโตคอลระหว่าง Field Node กับ Gateway และ contract v1.1 แบบ 6 field ตาม D-11 (`boot_id`, `ts_source`, `gateway_received_at`, `link.rssi_dbm`, `link.attempt`, `binding_epoch`) ไม่มี `link.snr` เพราะ E22 อ่านไม่ได้ ส่วนที่แผนจัดซื้อขอ: data rate อยู่ในสถานะของ Gateway, frame counter คือ `boot_id` กับ `seq`, แรงดันแบตเตอรี่รอ Q-3 และ `gateway_id` อยู่ใน topic ตาม D-5
+  ความคืบหน้า (12 พ.ย. 2569): ร่าง `docs/GW-2_LORA_PROTOCOL.md` ขยายเป็นการออกแบบโปรโตคอล LoRa P2P ทั้งชุด ยังไม่เปลี่ยน contract โค้ดของระบบ หรือฐานข้อมูล และยังไม่มีผลทดสอบฮาร์ดแวร์ มีสคริปต์ตรวจ test vector `docs/gw-2/test_vectors.py`
+  - **ตัดสินแล้ว (12 พ.ย. 2569):** D-1 ถึง D-17 (D-4 แบบมีเงื่อนไข 11 ข้อ และ D-17 เพิ่ม `binding_epoch` เข้า v1.1) อยู่ในหัวข้อ 1.4 ของ `docs/GW-2_LORA_PROTOCOL.md` เป็นการอนุมัติแนวทางออกแบบ ยังไม่ได้ implement และแก้ตาม Technical Audit แล้ว (หัวข้อ 1.6): กัน replay ที่ Gateway, ยืนยันฝั่ง node, แยก test environment ของข้อมูล S0, golden test vector ของ S2 และข้อห้ามส่งคลื่นจริงก่อน Q-1
+  - **คำตอบ Q-15 ถึง Q-18 (12 พ.ย. 2569, หัวข้อ 1.7):** ข้อมูล S0 ส่งผ่าน broker ทดสอบบน LAN ที่มี authentication และ ACL แยกจาก production (ห้าม anonymous บน LAN) และใช้ `source: "test"`, W = 512, T_min = 9 วินาที, ค่าเผื่อ 5 วินาที และ timeout 60 นาทีเป็นค่าตั้งต้นชั่วคราว, ก่อน Q-1 ทำได้เฉพาะงานที่ไม่ส่งคลื่นพร้อมข้อป้องกัน (B-1, B-17) และ frame แรกของ `binding_epoch` ใหม่เป็นฐานของฝนพร้อมกรณีทดสอบ (U-17)
+  - **สิ่งที่รออยู่:** คำตอบเรื่องย่านความถี่และกำลังส่งตามกฎหมาย (Q-1) ซึ่งก่อนได้คำตอบห้ามส่งคลื่นจริงทุกกรณี, การตกลงกับ BE-3 (Q-11) รวม topic G-2 และ broker ทดสอบบน LAN, การวัดและทบทวนค่าชั่วคราวของ Q-16 ก่อนใช้งานจริง, ฝนเมื่อ state เสีย (Q-19), การปรับคำอธิบาย `source: "test"` ใน `DATA_CONTRACT.md` ตอนทำ v1.1 และคำถามอื่นในหัวข้อ 3.2
+  - **จากคู่มือ E22:** อ่าน SNR ไม่ได้ ส่วน RSSI ได้เมื่อเปิด register เจ้าของโครงการจึงอนุมัติ `link.rssi_dbm` และ `link.attempt` แทน `link.snr` (D-11)
 - [ ] **GW-3 Device heartbeat topic** `agritwin/{env}/devices/{id}/status`
 - [ ] **GW-4 adapter แบบไม่มีวิทยุ (dry run)** ทำหลังตกลงเส้นทางและรูปแบบ frame หรือ codec กับคนทำ Hardware
-  - **ทำ:** อ่าน frame ตัวอย่างหรือ event ตัวอย่างจาก network server แล้วสร้าง contract v1 (`source: "gateway"`) publish เข้า broker ของเครื่องพัฒนา
+  - **ทำ:** อ่าน frame ตัวอย่างหรือ event ตัวอย่างจาก network server แล้วสร้าง contract v1 (`source: "test"` เพราะเป็นข้อมูลตัวอย่าง ไม่ใช่ข้อมูลจริง ตาม `AGENTS.md` ข้อ 4 และ GW-2 หัวข้อ 2.10) publish เข้า broker ของเครื่องพัฒนา
   - **เสร็จเมื่อ:** test ครอบคลุม accepted, duplicate, rejected, คิวตอน MQTT หลุด, `message_id` ไม่ชนหลัง node reboot และ `ts` ไม่เปลี่ยนเมื่อส่งจากคิว โดยไม่เปลี่ยน API contract
   - **เรื่องเวลา:** ถ้า node ไม่ส่งเวลาที่วัดหรืออายุของค่า `ts` จะเป็นเวลาที่ Gateway รับ ซึ่งเป็นค่าประมาณ ต้องบันทึกไว้ (ดู `docs/GW-1_GATEWAY_PLAN.md` หัวข้อ "เวลาที่วัด กับ เวลาที่รับ")
 
