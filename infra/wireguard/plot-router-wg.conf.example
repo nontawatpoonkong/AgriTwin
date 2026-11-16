@@ -12,7 +12,9 @@ PrivateKey = <PLOT1_ROUTER_PRIVATE_KEY>
 
 [Peer]
 PublicKey = <HUB_PUBLIC_KEY>
-# The hub's public address: the Home Server's line (Option A) or the VPS (Option B).
+# The hub's public address: the home line's public IP or DDNS name (Option A, primary, DEC-3) or the VPS
+# (Option B). WireGuard resolves a name only when the config is loaded: test that the router reconnects by
+# itself after the home IP changes (docs/CELLULAR_NETWORK.md 3.1).
 Endpoint = <HUB_PUBLIC_IP_OR_NAME>:51820
 # Split tunnel: only the Home Server/VPN subnet goes through the tunnel; the ESP32 needs nothing else.
 AllowedIPs = 10.88.0.0/24

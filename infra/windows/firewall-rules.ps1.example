@@ -16,7 +16,8 @@ New-NetFirewallRule -Group AgriTwin -DisplayName "AgriTwin API" -Direction Inbou
 New-NetFirewallRule -Group AgriTwin -DisplayName "AgriTwin video HLS/WebRTC" -Direction Inbound -Protocol TCP -LocalPort 8888,8889 -RemoteAddress $lan,$vpn -Action Allow
 New-NetFirewallRule -Group AgriTwin -DisplayName "AgriTwin video WebRTC UDP" -Direction Inbound -Protocol UDP -LocalPort 8189 -RemoteAddress $lan,$vpn -Action Allow
 
-# WireGuard listen port, only when the Home Server is the hub (Option A) and the home router forwards UDP 51820.
+# WireGuard listen port when the Home Server is the hub (Option A, the primary target in DEC-3). Uncomment it
+# after the home router forwards UDP 51820 to this server (docs/CELLULAR_NETWORK.md 3.1).
 # New-NetFirewallRule -Group AgriTwin -DisplayName "AgriTwin WireGuard" -Direction Inbound -Protocol UDP -LocalPort 51820 -Action Allow
 
 # Not opened anywhere: PostgreSQL 5433, MQTT 1883 (backend only, loopback), camera RTSP 554 and ONVIF 2020

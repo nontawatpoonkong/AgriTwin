@@ -96,9 +96,9 @@ def test_ack_is_sent_after_storing(db, client, alice, worker):
     "setup, source, code",
     [
         ("unregistered", "device", "device_not_registered"),
+        ("unregistered", "gateway", "device_not_registered"),  # real sources never register a device by themselves
         ("unclaimed", "device", "device_not_claimed"),
         ("disabled", "device", "device_disabled"),
-        ("claimed", "simulator", "source_not_allowed"),  # a field node may not label its data as simulated
     ],
 )
 def test_device_rules(db, client, alice, worker, setup, source, code):
@@ -106,10 +106,9 @@ def test_device_rules(db, client, alice, worker, setup, source, code):
 
     if setup == "unclaimed":
         register_device(db, "node-01")
-    elif setup in ("claimed", "disabled"):
+    elif setup == "disabled":
         owned_field_node(db, client, alice)
-        if setup == "disabled":
-            client.post("/api/v1/devices/node-01/disable", headers=alice.headers)
+        client.post("/api/v1/devices/node-01/disable", headers=alice.headers)
 
     result = worker.handle(TELEMETRY, reading(1, datetime.now(timezone.utc), 40.0, source=source))
 
@@ -117,6 +116,43 @@ def test_device_rules(db, client, alice, worker, setup, source, code):
     assert db.scalar(select(func.count()).select_from(SensorReading)) == 0
     _, ack, _ = worker.client.published[-1]
     assert ack["outcome"] == "rejected" and ack["error_code"] == code
+
+
+# ---------- DEC-1 (owner, 16 Nov 2026): real ESP32 data is "device", "test" is for simulated data only ----------
+@pytest.mark.parametrize(
+    "kind, source, expected",
+    [
+        ("field_node", "device", "accepted"),
+        ("field_node", "gateway", "accepted"),  # legacy value, still real data
+        ("field_node", "simulator", "source_not_allowed"),
+        ("field_node", "test", "source_not_allowed"),  # a real ESP32 may not label its data as test data
+        ("simulated", "simulator", "accepted"),
+        ("simulated", "test", "accepted"),
+        ("simulated", "device", "source_not_allowed"),  # simulated data can never pass as field data
+        ("simulated", "gateway", "source_not_allowed"),
+    ],
+)
+def test_source_must_match_the_kind_of_device(db, client, alice, worker, kind, source, expected):
+    """The rule is enforced by ingest.py against the device registry, not only written in the contract."""
+    from app.models import Device, IngestReject, SensorReading
+
+    if kind == "field_node":
+        owned_field_node(db, client, alice)
+    else:
+        db.add(Device(device_id="node-01", kind="simulated", lifecycle_state="registered"))
+        db.commit()
+
+    result = worker.handle(TELEMETRY, reading(1, datetime.now(timezone.utc), 40.0, source=source))
+
+    stored = db.scalars(select(SensorReading.source)).all()
+    rejects = db.scalars(select(IngestReject.error)).all()
+    if expected == "accepted":
+        assert result.outcome == "accepted"
+        assert stored == [source] and rejects == []
+    else:
+        assert result.outcome == "rejected" and result.error_code == expected
+        assert stored == []  # never in sensor_readings (AGENTS.md rule 5)
+        assert len(rejects) == 1 and rejects[0].startswith(f"{expected}: ")
 
 
 # ---------- scenario 8: repeated MQTT deliveries ----------
@@ -193,10 +229,11 @@ def test_status_for_another_device_topic_is_rejected(db, client, alice, worker):
     assert worker.handle(STATUS, json.dumps(status).encode()).outcome == "rejected"
 
 
-def test_simulated_devices_still_auto_register_in_development(db, worker):
+@pytest.mark.parametrize("source", ["simulator", "test"])
+def test_simulated_devices_still_auto_register_in_development(db, worker, source):
     from app.models import Device
 
-    body = reading(1, datetime.now(timezone.utc), 40.0, source="simulator", device="sim-node-01")
+    body = reading(1, datetime.now(timezone.utc), 40.0, source=source, device="sim-node-01")
     assert worker.handle("agritwin/dev/devices/sim-node-01/telemetry", body).outcome == "accepted"
     device = db.get(Device, "sim-node-01")
     assert device.kind == "simulated" and device.owner_user_id is None

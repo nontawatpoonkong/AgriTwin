@@ -57,7 +57,7 @@ flowchart LR
 | LL-HLS ผ่าน MediaMTX | สูงกว่า WebRTC (หลักวินาที) | ใช้ `video_player` ของทีม Flutter ได้ ผ่าน firewall ง่าย | ไม่เหมาะกับ PTZ แบบดูไปหมุนไป และ `video_player` ไม่รองรับ Windows desktop |
 | JPEG snapshot จาก backend | หลายวินาที | ไม่ต้องเพิ่ม package | ภาพไม่ต่อเนื่อง ต้องมี ffmpeg บนเซิร์ฟเวอร์ |
 
-ต้องให้เจ้าของอนุญาต package ก่อน (AGENTS.md ข้อ 9) ระหว่างนี้หน้ากล้องบอกชัดว่าภาพสดยังไม่พร้อม
+ต้องให้เจ้าของอนุญาต package ก่อน (AGENTS.md ข้อ 9) และตาม DEC-2 (16 พ.ย. 2569) จะยังไม่เพิ่มจนกว่า Android build และ device-first flow จะเสถียร (NEXT-9) ระหว่างนี้หน้ากล้องบอกชัดว่าภาพสดยังไม่พร้อม
 
 ## 4. PTZ
 

@@ -1,10 +1,20 @@
 import json
 from datetime import datetime, timedelta, timezone
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
 
-from app.contract import TelemetryV1, device_id_from_topic, schema_json, telemetry_topic, write_schema
+from app.contract import (
+    REAL_SOURCES,
+    SIMULATED_SOURCES,
+    Source,
+    TelemetryV1,
+    device_id_from_topic,
+    schema_json,
+    telemetry_topic,
+    write_schema,
+)
 from conftest import REPO_DIR
 
 EXAMPLES = REPO_DIR / "contracts" / "examples"
@@ -75,6 +85,18 @@ def test_topic_helpers():
     assert topic == "agritwin/dev/devices/node-01/telemetry"
     assert device_id_from_topic(topic) == "node-01"
     assert device_id_from_topic("agritwin/dev/devices/node-01/status") is None
+
+
+def test_every_source_is_either_real_or_simulated():
+    """DEC-1 (owner, 16 Nov 2026): real ESP32 data is "device" (the legacy "gateway" is still real data);
+    "simulator" and "test" are for simulated data only. Each value of the contract is in exactly one group,
+    and the schema the firmware team reads lists the same values."""
+    sources = set(get_args(Source))
+    assert sources == {"device", "gateway", "simulator", "test"}
+    assert REAL_SOURCES == {"device", "gateway"} and SIMULATED_SOURCES == {"simulator", "test"}
+    assert REAL_SOURCES.isdisjoint(SIMULATED_SOURCES) and REAL_SOURCES | SIMULATED_SOURCES == sources
+    published = json.loads((REPO_DIR / "contracts" / "telemetry.v1.schema.json").read_text(encoding="utf-8"))
+    assert set(published["properties"]["source"]["enum"]) == sources
 
 
 def test_json_schema_file_is_up_to_date():

@@ -70,6 +70,23 @@ void main() {
     expect(find.text('ข้อมูลจำลอง'), findsNothing);
   });
 
+  testWidgets('data labelled "test" carries the simulated-data badge (DEC-1)', (tester) async {
+    await tester.pumpWidget(
+      _wrap(FakeSource((_) async => DashboardLatest.fromJson(dashboardJson(source: 'test')))),
+    );
+    await tester.pump();
+    expect(_inDevice(find.text('ข้อมูลจำลอง')), findsOneWidget);
+    expect(_inSummary(find.text('ข้อมูลจำลอง')), findsOneWidget);
+  });
+
+  test('DEC-1: only "device" and the legacy "gateway" count as real field data', () {
+    expect(realDataSources, {'device', 'gateway'});
+    expect(isRealSource('device') && isRealSource('gateway'), isTrue);
+    for (final source in ['simulator', 'test', 'unknown', null]) {
+      expect(isRealSource(source), isFalse, reason: '$source');
+    }
+  });
+
   testWidgets('offline device and suspect value are shown', (tester) async {
     await tester.pumpWidget(_wrap(FakeSource(
       (_) async => DashboardLatest.fromJson(

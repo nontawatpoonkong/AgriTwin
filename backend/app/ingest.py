@@ -23,13 +23,20 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .contract import REAL_SOURCES, AckV1, StatusV1, TelemetryV1, device_id_from_topic, parse_device_topic
+from .contract import (
+    REAL_SOURCES,
+    SIMULATED_SOURCES,
+    AckV1,
+    StatusV1,
+    TelemetryV1,
+    device_id_from_topic,
+    parse_device_topic,
+)
 from .models import Device, IngestReject, SensorReading, TelemetryMessage
 
 log = logging.getLogger(__name__)
 
 MAX_STORED_PAYLOAD_CHARS = 10_000
-SIMULATED_SOURCES = frozenset({"simulator", "test"})
 
 Outcome = Literal["accepted", "duplicate", "rejected"]
 

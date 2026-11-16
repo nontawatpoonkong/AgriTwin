@@ -8,9 +8,9 @@
 ## สถาปัตยกรรมไม่มี Gateway และ Device-first (16 พ.ย. 2569, branch `feat/arch-4g-device-first`)
 
 ESP32 → Wi-Fi → Cudy LT300 → AIS 4G → WireGuard → Mosquitto → FastAPI → PostgreSQL → Flutter (ดู `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE_DECISIONS.md`)
-ยังไม่ได้ทดสอบกับฮาร์ดแวร์จริงข้อใดเลย ทุก test ใช้ตัวจำลอง ยังไม่ได้ commit
+ยังไม่ได้ทดสอบกับฮาร์ดแวร์จริงข้อใดเลย ทุก test ใช้ตัวจำลอง
 
-**ทำแล้ว (test ผ่าน 16 พ.ย. 2569: pytest 156, flutter test 94, flutter analyze 0 issue)**
+**ทำแล้ว (test ผ่าน 16 พ.ย. 2569 รวม test ของ DEC-1: pytest 166, flutter test 96, flutter analyze 0 issue)**
 - [x] **MIG-1 Migration 0002** users, sessions, registry/lifecycle ของอุปกรณ์, plots (GeoJSON), ประวัติการผูกแปลง, NPK, กล้อง, `seq` เป็น BIGINT ข้อมูลเดิมไม่หาย (มี test upgrade/downgrade พร้อมข้อมูล)
 - [x] **MIG-2 Login** อีเมล + รหัสผ่าน (scrypt) token แบบสุ่ม สร้างบัญชีด้วย `python -m app.cli create-user` ทุก endpoint ต้อง login ยกเว้น health
 - [x] **MIG-3 Add Device ไม่ต้องมีฟาร์มหรือแปลง** claim code บนฉลาก ล็อกเมื่อผิดซ้ำ รหัส MQTT ต่ออุปกรณ์ (hash แบบ Mosquitto) ปิด/ออกรหัสใหม่ได้
@@ -22,26 +22,28 @@ ESP32 → Wi-Fi → Cudy LT300 → AIS 4G → WireGuard → Mosquitto → FastAP
 - [x] **MIG-9 Flutter** login, Dashboard อุปกรณ์ (เพิ่มอุปกรณ์, ป้ายการผูกแปลง), รายละเอียดอุปกรณ์, ตัววาดแปลงบนแผนที่ OSM (`flutter_map` 8.3.2, `latlong2` 0.10.1), รายการ/รายละเอียดแปลง, กล้อง (สถานะ + PTZ), NPK
 - [x] **MIG-10 เอกสาร** ARCHITECTURE, DATA_CONTRACT, ARCHITECTURE_DECISIONS, DEVICE_PROVISIONING, CELLULAR_NETWORK, VPN_CAMERA_STREAMING, PLOT_MAPPING, NPK_OFFLINE_SYNC และป้าย legacy ของ GW-1/GW-2
 
-**ต้องให้เจ้าของตัดสิน**
-- [ ] **DEC-1 ค่า `source` ของข้อมูลจริง** ตอนนี้ใช้ `device` (ค่าเริ่มต้นที่ Claude เลือก เพราะยังไม่ได้รับคำตอบ) และแก้ AGENTS.md ข้อ 4 แล้ว ถ้าต้องการใช้ `gateway` ต่อให้แจ้ง
-- [ ] **DEC-2 อนุญาต package** สแกน QR (`mobile_scanner`), BLE (`flutter_blue_plus`), ตัวเล่นวิดีโอ (`flutter_webrtc` หรือ `video_player`), เก็บ token อย่างปลอดภัย (`flutter_secure_storage`), ตำแหน่ง GPS (`geolocator`) ยังไม่เพิ่มตามคำสั่ง 16 พ.ย. 2569
-- [ ] **DEC-3 hub ของ WireGuard** Home Server (ต้องมี IP สาธารณะ) หรือ VPS (มีค่าใช้จ่าย) ดู `docs/CELLULAR_NETWORK.md` ข้อ 3
-- [ ] **DEC-4 ESP-IDF หรือ Arduino** สำหรับ firmware ของ ESP32 (เดิมคือ Q-13 ของ GW-2)
+**การตัดสินของเจ้าของ (16 พ.ย. 2569, สรุปใน `docs/ARCHITECTURE_DECISIONS.md`)**
+- [x] **DEC-1 ค่า `source`** ข้อมูลจริงจาก ESP32 ใช้ `device` และ `test` ใช้กับข้อมูลจำลองเท่านั้น (ADR-07) ตรวจแล้วว่า contract, JSON Schema, `ingest.py` และแอปตรงกัน: ESP32 จริงส่ง `simulator`/`test` ไม่ได้ และอุปกรณ์จำลองส่ง `device`/`gateway` ไม่ได้ (`source_not_allowed`) มี test ทั้ง backend และแอป ผลที่ตามมา: ESP32 จริงที่ทดสอบบนโต๊ะก็ส่ง `device` และแยกข้อมูลทดสอบด้วย `env` ของ topic กับฐานข้อมูล (`docs/DATA_CONTRACT.md` ข้อ 2) ส่วนกติกา S0 → `test` ของ GW-2 ใช้กับระบบนี้ไม่ได้ ถ้านำ GW-2 กลับมาต้องทบทวนก่อน
+- [x] **DEC-2 Flutter packages** ยังไม่เพิ่ม QR (`mobile_scanner`), BLE (`flutter_blue_plus`) และ WebRTC (`flutter_webrtc` หรือ `video_player`) และไม่เพิ่มพร้อมกัน ทำ Android build และ device-first flow ให้เสถียรก่อน (NEXT-9) แล้วค่อยขออนุญาตทีละ package (ADR-12) ส่วน `flutter_secure_storage` และ `geolocator` ที่ถามไว้ด้วยยังไม่ได้ตอบ จึงยังไม่เพิ่ม
+- [x] **DEC-3 hub ของ WireGuard** Home Server เป็นเป้าหมายหลัก ถ้าบ้านมี IP สาธารณะและตั้ง port forwarding ได้จริง ถ้าไม่ได้จึงพิจารณา VPS (ADR-13, `docs/CELLULAR_NETWORK.md` ข้อ 3) ยังต้องตรวจเน็ตบ้าน (HW-7)
+- [x] **DEC-4 firmware ของ ESP32** ESP-IDF สำหรับระบบจริง ถ้า firmware ปัจจุบันเขียนด้วย Arduino ให้ประเมินต้นทุนการย้ายก่อน (ADR-19, เดิมคือ Q-13 ของ GW-2) ยังไม่รู้ว่า firmware ปัจจุบันเขียนด้วยอะไร (HW-3)
 
 **ต้องทดสอบกับฮาร์ดแวร์จริง (ยังไม่ได้ทำเลย)**
 - [ ] **HW-1 Cudy LT300** ยืนยันรุ่น V3.0, firmware, เปลี่ยน LAN เป็น `10.89.N.1/24`, WireGuard client (split tunnel, keepalive, ต่อใหม่เองหลังเน็ตหลุด) และ**ทราฟฟิกจาก tunnel เข้า LAN** (จำเป็นสำหรับกล้อง)
 - [ ] **HW-2 ซิม AIS** ตรวจว่าเป็น CGNAT หรือไม่ วัดปริมาณข้อมูลจริงของ telemetry และวิดีโอ
-- [ ] **HW-3 ESP32** firmware ตาม `docs/DEVICE_PROVISIONING.md` ข้อ 4 (SNTP, บัฟเฟอร์ใน flash, LWT, ack, backoff, TLS) และวิธีส่ง Wi-Fi + รหัส MQTT (SoftAP ต่ออุปกรณ์ หรือ BLE Security 2)
+- [ ] **HW-3 ESP32** firmware ตาม `docs/DEVICE_PROVISIONING.md` ข้อ 4 (SNTP, บัฟเฟอร์ใน flash, LWT, ack, backoff, TLS) และวิธีส่ง Wi-Fi + รหัส MQTT (SoftAP ต่ออุปกรณ์ หรือ BLE Security 2) ใช้ ESP-IDF ตาม DEC-4 เริ่มจากถามคนทำ Hardware ว่า firmware ปัจจุบันเขียนด้วยอะไร ถ้าเป็น Arduino ให้ประเมินต้นทุนการย้ายแล้วให้เจ้าของตัดสิน
 - [ ] **HW-4 Tapo C510W** Camera Account, RTSP stream1/stream2 ผ่าน VPN, ONVIF PTZ จริง, bitrate และกำลังไฟ
 - [ ] **HW-5 MediaMTX** ติดตั้งตาม `infra/mediamtx/mediamtx.yml.example` ตรวจชื่อ field ของ HTTP auth กับรุ่นที่ใช้ และวัดความหน่วง
 - [ ] **HW-6 เครื่องวัด NPK** firmware ที่เก็บค่าลง flash ก่อนส่ง, GATT service ตาม `docs/NPK_OFFLINE_SYNC.md` ข้อ 4, หน่วยของเซนเซอร์จากเอกสารจริง
+- [ ] **HW-7 เน็ตบ้านสำหรับ hub ของ WireGuard (DEC-3)** ตรวจว่ามี IPv4 สาธารณะ (ไม่ใช่ CGNAT) และ IP คงที่หรือเปลี่ยน, เจ้าของตั้ง port forward UDP 51820 ไปที่ Home Server เอง แล้วทดสอบ handshake จากนอกบ้าน ตาม `docs/CELLULAR_NETWORK.md` ข้อ 3.1 ถ้าไม่ผ่านให้ใช้ VPS (ทางเลือก B)
 
 **งานต่อ (ไม่ต้องรอฮาร์ดแวร์)**
+- [ ] **NEXT-9 Android build และ device-first flow ให้เสถียร (ทำก่อนตาม DEC-2)** สร้าง APK แล้วติดตั้งบน emulator และมือถือจริง ไล่ flow กับ backend + simulator: login → เพิ่มอุปกรณ์ด้วยข้อความฉลาก (field node จะรอเชื่อมต่อจนกว่าจะมี ESP32 จริง เพราะตาม DEC-1 simulator ส่งได้แค่ `simulator` ซึ่ง field node ไม่รับ) → วาดแปลงด้วยการแตะบนแผนที่ OSM แล้วผูกอุปกรณ์ → อุปกรณ์จำลองที่ให้บัญชีทดสอบด้วย `python -m app.cli set-owner` แสดงค่าพร้อมป้าย "ข้อมูลจำลอง" ทั้งตอนไม่มีแปลงและหลังผูกแปลง → ปิดแล้วเปิดแอปใหม่ ตรวจการโหลด tile ของ OSM บน Android, สถานะ loading/empty/error/offline ของทุกหน้าใหม่ และเก็บหลักฐาน (screenshot + log) โดยไม่เพิ่ม package
 - [ ] **NEXT-1 TLS ของ MQTT และ deploy** certificate, `docker-compose.prod.yml`, firewall, สำรองฐานข้อมูล (รวมกับ OPS-1)
 - [ ] **NEXT-2 จำกัดการ login ผิด** ต่อบัญชี/IP (claim code จำกัดแล้ว)
 - [ ] **NEXT-3 เข้ารหัสไฟล์รหัสกล้อง** (Windows DPAPI หรือ `cryptography` ต้องขออนุญาต package)
 - [ ] **NEXT-4 Mosquitto dynamic security** เพื่อยกเลิกรหัสได้ทันทีโดยไม่ต้อง reload (ทางเลือกแทน `mqtt-sync`)
-- [ ] **NEXT-5 contract v1.1** field แบบไม่บังคับ `boot_id`, `link.rssi_dbm` และปรับคำอธิบาย `test`
+- [ ] **NEXT-5 contract v1.1** field แบบไม่บังคับ `boot_id`, `link.rssi_dbm` (คำอธิบาย `test` ปรับแล้วตาม DEC-1 โดยไม่ต้องเปลี่ยนเวอร์ชัน)
 - [ ] **NEXT-6 Farm แบบไม่บังคับ** เพิ่ม `plots.farm_id` nullable เมื่อต้องการจัดกลุ่มแปลง (ส่วนที่เหลือของ BE-4)
 - [ ] **NEXT-7 คิว NPK ในแอป** เก็บรายการ pending ข้ามการปิดแอป (ต้องมี package เก็บข้อมูล) และอัปโหลดแบบ batch ที่มีอยู่แล้ว
 - [ ] **NEXT-8 Demo runbook และหลักฐานชุดใหม่** หลักฐาน S1 เดิมไม่มี login ต้องเก็บหลักฐานใหม่หลัง merge

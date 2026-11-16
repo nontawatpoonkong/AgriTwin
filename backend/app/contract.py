@@ -50,11 +50,15 @@ SENSOR_CATALOG: dict[str, SensorSpec] = {
     "wind_speed": SensorSpec("m/s", 0, 60),
 }
 
-# "device" = real data from an authenticated field node over direct MQTT (gatewayless architecture).
+# Owner decision DEC-1 (16 Nov 2026): data from a real ESP32 is "device"; "test" is for simulated data only.
+# "device" = real data from an authenticated field node over direct MQTT (gatewayless architecture),
+#            bench tests included: test data from real hardware is kept apart by the topic env and database.
 # "gateway" = the same meaning in the legacy LoRa design (kept so stored data and old senders stay valid).
-# "simulator" / "test" = not real field data; the app labels it "ข้อมูลจำลอง" (AGENTS.md rule 4).
+# "simulator" / "test" = simulated data, never real field data; the app labels it "ข้อมูลจำลอง" (AGENTS.md rule 4).
+# ingest.py accepts REAL_SOURCES only from field nodes and SIMULATED_SOURCES only from simulated devices.
 Source = Literal["simulator", "gateway", "test", "device"]
 REAL_SOURCES = frozenset({"device", "gateway"})
+SIMULATED_SOURCES = frozenset({"simulator", "test"})
 Quality = Literal["ok", "suspect"]
 
 

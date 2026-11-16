@@ -1,21 +1,26 @@
 # WireGuard HUB (the only peer that needs a reachable public UDP port). docs/CELLULAR_NETWORK.md
-# Option A: the Home Server itself, if its Internet line has a public IPv4 (or IPv6) and UDP 51820 can be
-#           forwarded to it. Option B: a small VPS when the home line is behind CGNAT.
+# Option A (primary, owner decision DEC-3 16 Nov 2026): the Home Server itself, if its Internet line has a
+#           public IPv4 (or IPv6) and UDP 51820 can really be forwarded to it (docs/CELLULAR_NETWORK.md 3.1).
+# Option B (fallback): a small VPS when the home line is behind CGNAT or port forwarding does not work.
 # NOT TESTED with real hardware. Every <...> is a placeholder: generate keys on each machine with
 #   wg genkey | tee private.key | wg pubkey > public.key
 # and never commit the real file (infra/wireguard/*.conf is ignored by Git).
 
 [Interface]
-Address = 10.88.0.1/24
+# Option A: 10.88.0.2/24, so the Home Server keeps the address every other setting uses (DEVICE_MQTT_HOST,
+# docker port bindings, firewall rules). Option B: 10.88.0.1/24 on the VPS, and enable the Home Server peer below.
+Address = 10.88.0.2/24
 ListenPort = 51820
 PrivateKey = <HUB_PRIVATE_KEY>
+# Option A (WireGuard for Windows): no IP forwarding. AgriTwin traffic ends at the Home Server, and plots must
+# not reach each other.
 # Option B (VPS) only: forward between peers without NAT so the Home Server sees real plot addresses.
 # Linux: sysctl -w net.ipv4.ip_forward=1, and allow FORWARD between wg0 and wg0 for the subnets below only.
 
-# Home Server (only needed for Option B; in Option A the hub IS the Home Server)
-[Peer]
-PublicKey = <HOME_SERVER_PUBLIC_KEY>
-AllowedIPs = 10.88.0.2/32
+# Option B only: the Home Server as a peer of the VPS hub (in Option A the hub IS the Home Server)
+# [Peer]
+# PublicKey = <HOME_SERVER_PUBLIC_KEY>
+# AllowedIPs = 10.88.0.2/32
 
 # Plot 1 router (Cudy LT300, AIS 4G): its tunnel address and its LAN behind it
 [Peer]

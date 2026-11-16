@@ -4,6 +4,7 @@ import '../core/geo.dart';
 
 /// Sources of real field data: "device" (a field node publishing directly over MQTT) and the
 /// legacy "gateway". Everything else ("simulator", "test") is labelled ข้อมูลจำลอง (AGENTS.md rule 4).
+/// Owner decision DEC-1: real ESP32 data is "device"; "test" is for simulated data only.
 const realDataSources = {'device', 'gateway'};
 
 bool isRealSource(String? source) => realDataSources.contains(source);

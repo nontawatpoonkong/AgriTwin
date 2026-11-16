@@ -45,7 +45,7 @@ JSON Schema สำหรับทีม firmware: `contracts/telemetry.v1.schema
 | `device_id` | string | ✔ | `^[a-z0-9][a-z0-9_-]{1,63}$` ห้ามขึ้นต้นด้วย `agritwin-` (สงวนให้บัญชีบริการ) |
 | `seq` | int ≥ 0 | – | ตัวนับของอุปกรณ์ ใช้ดู packet หาย (เก็บเป็น BIGINT) |
 | `ts` | ISO 8601 | ✔ | **เวลาที่วัด** ต้องมี timezone และห้ามเป็นอนาคตเกิน 5 นาที เวลาในอดีตรับได้ (ข้อมูลจากบัฟเฟอร์หลังเน็ตหลุด) |
-| `source` | enum | ✔ | `device` = ข้อมูลจริงจาก field node, `gateway` = ข้อมูลจริงแบบเดิม (LoRa, legacy), `simulator` = ข้อมูลจำลอง, `test` = ทดสอบระบบ |
+| `source` | enum | ✔ | `device` = ข้อมูลจริงจาก ESP32 (field node) รวมถึงตอนทดสอบบนโต๊ะ, `gateway` = ข้อมูลจริงแบบเดิม (LoRa, legacy), `simulator` = ข้อมูลจำลองจาก simulator, `test` = ข้อมูลจำลองที่ใช้ทดสอบระบบ เช่น smoke test (`simulator` และ `test` ใช้กับข้อมูลจำลองเท่านั้น ตาม DEC-1) |
 | `readings` | array 1–32 | ✔ | ใน 1 ข้อความ `sensor_type` แต่ละชนิดห้ามซ้ำ |
 | `readings[].sensor_type` | enum | ✔ | ต้องอยู่ในตารางข้อ 5 |
 | `readings[].value` | number | ✔ | ต้องเป็นตัวเลขจริง (ไม่รับ NaN/Infinity) |
@@ -64,6 +64,13 @@ JSON Schema สำหรับทีม firmware: `contracts/telemetry.v1.schema
 | ไม่อยู่ใน registry | `simulator`/`test` ลงทะเบียนอัตโนมัติเฉพาะเมื่อ `ALLOW_SIMULATED_AUTOREGISTER=true` (พัฒนา) | `device_not_registered` |
 
 ข้อความแรกที่ผ่านจากอุปกรณ์ `provisioning` เปลี่ยนสถานะเป็น `registered`
+
+**DEC-1 (เจ้าของตัดสิน 16 พ.ย. 2569):** ข้อมูลจริงจาก ESP32 ใช้ `source: "device"` และ `test` ใช้กับข้อมูลจำลองเท่านั้น ตารางข้างบนคือสิ่งที่ `ingest.py` ตรวจจริง โดยการแบ่งกลุ่มอยู่ที่ `REAL_SOURCES` และ `SIMULATED_SOURCES` ใน `contract.py` ผลที่ตามมา:
+- ESP32 จริงส่ง `test` หรือ `simulator` ไม่ได้ และอุปกรณ์จำลองส่ง `device` หรือ `gateway` ไม่ได้ ทั้งสองกรณีได้ `source_not_allowed` และข้อความไปอยู่ที่ `ingest_rejects`
+- ESP32 จริงที่ทดสอบบนโต๊ะก็ส่ง `device` การแยกข้อมูลทดสอบออกจากข้อมูลจริงใช้ `env` ใน topic (backend แต่ละชุด subscribe เฉพาะ `MQTT_ENV` ของตัวเอง) กับฐานข้อมูลแยก ไม่ใช้ค่า `source` หลักฐานการทดสอบจึงต้องระบุ `env` และสถานที่ทดสอบ
+- `simulator/simulate.py` ส่ง `simulator` เสมอ จึงใช้แทน ESP32 ที่ claim แล้วไม่ได้ (ข้อความจะถูกปฏิเสธ) เส้นทางข้อมูลของ field node ทดสอบได้ด้วย test ของ backend หรือ ESP32 จริงเท่านั้น
+- กติกาเดิมของ GW-2 ที่ให้ข้อมูล S0 จาก node จริงใช้ `test` เป็นของสถาปัตยกรรมเก่า ใช้กับระบบนี้ไม่ได้
+- test: `backend/tests/test_contract.py` (ทุกค่าอยู่ในกลุ่มเดียว และตรงกับ JSON Schema), `backend/tests/test_device_ingest.py::test_source_must_match_the_kind_of_device` (ชนิดอุปกรณ์ × `source` 8 กรณี) และ `app/test/widget_test.dart` (ข้อมูล `test` มีป้าย "ข้อมูลจำลอง")
 
 ## 3. Status payload (retained และ LWT)
 

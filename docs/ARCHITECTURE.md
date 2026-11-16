@@ -30,7 +30,7 @@ flowchart LR
   cam["Tapo C510W<br/>(RTSP / ONVIF)"]
   npk["เครื่องวัด NPK แบบพกพา"]
   router["Cudy LT300 + ซิม AIS 4G"]
-  hub["WireGuard hub<br/>(Home Server หรือ VPS)"]
+  hub["WireGuard hub<br/>(Home Server เป็นหลัก, VPS สำรอง)"]
   osm["OpenStreetMap tiles"]
 
   user --> app
@@ -56,10 +56,10 @@ flowchart TB
   end
   subgraph wan["อินเทอร์เน็ต"]
     ais["AIS 4G (สมมติว่าเป็น CGNAT)"]
-    vps["VPS hub 10.88.0.1<br/>(ทางเลือก B)"]
+    vps["VPS hub 10.88.0.1<br/>(ทางเลือก B สำรอง)"]
   end
   subgraph home["Home Server (Windows Server)"]
-    wg["WireGuard 10.88.0.2"]
+    wg["WireGuard 10.88.0.2<br/>(hub เองในทางเลือก A หลัก)"]
     mq["Mosquitto 2.x<br/>8883 TLS (VPN) / 1883 loopback"]
     api["FastAPI<br/>REST + MQTT worker"]
     pg[("PostgreSQL 16")]
@@ -68,9 +68,10 @@ flowchart TB
   end
   phone["แอป Flutter"]
 
-  cudy -- "UDP 51820 ออกไปเท่านั้น" --> ais --> vps
-  vps --> wg
-  cudy -. "ทางเลือก A: ต่อตรงถ้าบ้านมี IP สาธารณะ" .-> wg
+  cudy -- "UDP 51820 ออกไปเท่านั้น" --> ais
+  ais -- "ทางเลือก A (หลัก, DEC-3): ต่อตรงเข้า Home Server" --> wg
+  ais -.->|"ทางเลือก B: ผ่าน VPS ถ้าบ้านไม่มี IP สาธารณะ"| vps
+  vps -.-> wg
   wg --> mq --> api --> pg
   api -- "ONVIF PTZ" --> wg
   mtx -- "RTSP เมื่อมีคนดู" --> wg
@@ -219,12 +220,12 @@ erDiagram
 - State ใช้ `ChangeNotifier` + `ListenableBuilder` เหมือนเดิม ไม่มี framework เพิ่ม
 - หน้าจอ: เข้าสู่ระบบ → Dashboard ของอุปกรณ์ (เพิ่มอุปกรณ์, แปลงของฉัน, ออกจากระบบ) → รายละเอียดอุปกรณ์ (ผูก/ย้าย/ยกเลิกแปลง, กล้อง, NPK) → ตัววาดแปลง (`flutter_map` + OSM) → รายการและรายละเอียดแปลง → กล้อง (สถานะ + PTZ) → NPK
 - Package ที่เพิ่ม: `flutter_map` 8.3.2 และ `latlong2` 0.10.1 เท่านั้น (เจ้าของอนุญาต 16 พ.ย. 2569)
-- ยังไม่ทำ: สแกน QR, ตั้งค่า Wi-Fi ให้ ESP32 ผ่านแอป, BLE กับเครื่องวัด NPK, ตัวเล่นวิดีโอ WebRTC (มี interface และข้อความบอกผู้ใช้ชัดว่ายังไม่รองรับ)
+- ยังไม่ทำ: สแกน QR, ตั้งค่า Wi-Fi ให้ ESP32 ผ่านแอป, BLE กับเครื่องวัด NPK, ตัวเล่นวิดีโอ WebRTC (มี interface และข้อความบอกผู้ใช้ชัดว่ายังไม่รองรับ) ตาม DEC-2 จะยังไม่เพิ่ม package เหล่านี้และไม่เพิ่มพร้อมกัน จนกว่า Android build และ device-first flow จะเสถียร (NEXT-9)
 - token เก็บในหน่วยความจำเท่านั้น ปิดแอปแล้วต้อง login ใหม่ (การจำ login ต้องใช้ package เก็บข้อมูลแบบปลอดภัย)
 
 ## 7. การ deploy บน Home Server (ยังไม่ได้ทำ)
 
-1. ตั้ง WireGuard ตาม [CELLULAR_NETWORK.md](CELLULAR_NETWORK.md) (เลือก hub แบบ A หรือ B)
+1. ตรวจเน็ตบ้านตาม [CELLULAR_NETWORK.md](CELLULAR_NETWORK.md) ข้อ 3.1 แล้วตั้ง WireGuard แบบ A (Home Server เป็น hub, หลักตาม DEC-3) หรือ B (VPS) ถ้าเน็ตบ้านไม่ผ่าน
 2. ทำ certificate สำหรับ MQTT TLS (CA ของตัวเองพอสำหรับต้นแบบ) วางใน `infra/mosquitto/certs/` ที่ไม่เข้า Git
 3. สร้างบัญชี backend ของ broker ด้วย `mosquitto_passwd` ลงไฟล์ `infra/mosquitto/service.passwd` (เจ้าของตั้งรหัสเอง) แล้วรัน `python -m app.cli mqtt-sync ...`
 4. `docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d` (และ `--profile video` เมื่อพร้อมเรื่องกล้อง)

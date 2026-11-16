@@ -1,6 +1,6 @@
 # AgriTwin — Architecture Decisions (สถาปัตยกรรมแบบไม่มี Gateway, Device-first)
 
-บันทึกการตัดสินใจของการย้ายสถาปัตยกรรม 16 พ.ย. 2569 (branch `feat/arch-4g-device-first`)
+บันทึกการตัดสินใจของการย้ายสถาปัตยกรรม 16 พ.ย. 2569 (branch `feat/arch-4g-device-first`) รวมคำตอบของเจ้าของ DEC-1 ถึง DEC-4 ในวันเดียวกัน
 สถานะของแต่ละข้อ: **ตัดสินแล้ว** = เจ้าของโครงการสั่งหรืออนุมัติ, **ค่าเริ่มต้น** = Claude เลือกเพราะยังไม่ได้รับคำตอบ ต้องให้เจ้าของยืนยัน, **เสนอ** = ยังไม่ได้ทำ
 
 เอกสารที่เกี่ยวข้อง: [ARCHITECTURE.md](ARCHITECTURE.md), [DATA_CONTRACT.md](DATA_CONTRACT.md), [DEVICE_PROVISIONING.md](DEVICE_PROVISIONING.md), [CELLULAR_NETWORK.md](CELLULAR_NETWORK.md), [VPN_CAMERA_STREAMING.md](VPN_CAMERA_STREAMING.md), [PLOT_MAPPING.md](PLOT_MAPPING.md), [NPK_OFFLINE_SYNC.md](NPK_OFFLINE_SYNC.md)
@@ -15,18 +15,28 @@
 | ADR-04 | สถานะของอุปกรณ์ | แยก 3 เรื่องที่ไม่ขึ้นต่อกัน: lifecycle (`unclaimed`, `provisioning`, `registered`, `disabled`) เก็บในฐาน, connectivity (`online`, `offline`, `never_connected`) คำนวณจากเวลาที่ได้ยินล่าสุดและ LWT, การผูกแปลง (มีหรือไม่มี) คำนวณจากประวัติการผูก | ตัดสินแล้ว |
 | ADR-05 | การพิสูจน์ความเป็นเจ้าของ | ใช้ claim code บนฉลาก (QR หรือข้อความ `AGT1:{device_id}:{code}`) ที่ผู้ใช้ที่ login แล้วส่งมา ตอบผลเดียวกันทุกกรณีที่ไม่ผ่านเพื่อกันการเดา id และล็อกหลังผิด 5 ครั้ง การเชื่อม MQTT ได้ไม่ถือเป็นหลักฐานความเป็นเจ้าของ | ตัดสินแล้ว (ตามข้อกำหนดความปลอดภัย) |
 | ADR-06 | รหัส MQTT ต่ออุปกรณ์ | backend สุ่มรหัสผ่านต่ออุปกรณ์ตอน claim ส่งกลับให้แอปครั้งเดียว เก็บเฉพาะ hash แบบ Mosquitto `$7$` แล้วสร้าง `password_file` และ `acl_file` จากฐานด้วย `python -m app.cli mqtt-sync` (username = device_id, ACL `%u`) ไม่มีรหัสร่วมกันทุกอุปกรณ์ | ตัดสินแล้ว (สอดคล้อง BE3-D02 ที่ใช้ password_file + acl_file) |
-| ADR-07 | ค่า `source` ของข้อมูลจริง | เพิ่ม `device` คง `gateway` ไว้เป็นค่าเก่า แอปถือว่าทั้งสองเป็นข้อมูลจริง | **ค่าเริ่มต้น** (เจ้าของยังไม่ได้ตอบคำถามนี้ 16 พ.ย. 2569) |
+| ADR-07 | ค่า `source` ของข้อมูล | `device` = ข้อมูลจริงจาก ESP32 (รวมตอนทดสอบบนโต๊ะ), `simulator` และ `test` = ข้อมูลจำลองเท่านั้น, `gateway` คงไว้เป็นค่าเก่าที่ยังถือเป็นข้อมูลจริง `ingest.py` บังคับตามชนิดอุปกรณ์ (field node รับเฉพาะ `device`/`gateway`, อุปกรณ์จำลองรับเฉพาะ `simulator`/`test`) ข้อมูลทดสอบจากฮาร์ดแวร์จริงแยกด้วย `env` ของ topic และฐานข้อมูล ไม่ใช้ `source` | ตัดสินแล้ว (DEC-1 เจ้าของตอบ 16 พ.ย. 2569) ตรวจกับ contract และ ingest แล้วพร้อม test |
 | ADR-08 | Ack ระดับแอปพลิเคชัน | หลัง commit ฐานข้อมูล backend publish `AckV1` ที่ `.../{device_id}/ack` อุปกรณ์ลบข้อมูลในบัฟเฟอร์เมื่อได้ `accepted` หรือ `duplicate` เท่านั้น PUBACK ของ QoS 1 ยืนยันแค่ว่า broker ได้รับ | ตัดสินแล้ว |
 | ADR-09 | ระบบบัญชีผู้ใช้ | login ด้วยอีเมลและรหัสผ่าน (scrypt) token แบบสุ่มที่เก็บเฉพาะ SHA-256 สร้างบัญชีด้วย CLI โดยเจ้าของพิมพ์รหัสผ่านเอง ไม่มีสมัครเอง ไม่เพิ่ม package | ตัดสินแล้ว (ไม่เพิ่ม dependency ตาม AGENTS.md ข้อ 9) |
 | ADR-10 | เรขาคณิตของแปลง | GeoJSON Polygon (WGS84, ลำดับ [lon, lat]) ใน JSONB เพราะไม่มี PostGIS ตรวจรูปทรงด้วยโค้ดเอง คำนวณพื้นที่บนทรงรีด้วย Lambert Azimuthal Equal-Area แล้วแปลงเป็นไร่ (1 ไร่ = 1,600 ม²) | ตัดสินแล้ว |
 | ADR-11 | การผูกอุปกรณ์กับแปลง | ตาราง `device_plot_assignments` เป็นช่วงเวลา `[assigned_at, unassigned_at)` เปิดได้ช่วงเดียวต่ออุปกรณ์ ค่าที่วัดเป็นของแปลงที่อุปกรณ์อยู่ตอน `measured_at` จึงไม่ต้องคัดลอก plot_id ลงทุกค่า | ตัดสินแล้ว |
-| ADR-12 | แผนที่ใน Flutter | เพิ่มเฉพาะ `flutter_map` 8.3.2 และ `latlong2` 0.10.1 ใช้ OSM เป็นแผนที่พื้นหลังพร้อม attribution ยังไม่เพิ่ม QR, BLE หรือ WebRTC | ตัดสินแล้ว (เจ้าของอนุญาต 16 พ.ย. 2569) |
-| ADR-13 | VPN และ CGNAT | WireGuard แบบ hub-and-spoke เราเตอร์แปลงเป็นฝ่ายเริ่มเชื่อม (ผ่าน CGNAT ได้) พร้อม PersistentKeepalive ส่วน hub ต้องมี UDP ที่เข้าถึงได้จากอินเทอร์เน็ต: Home Server ถ้ามี IP สาธารณะ หรือ VPS ถ้าไม่มี | เสนอ (ยังไม่ทดสอบกับอุปกรณ์จริง) |
+| ADR-12 | Package ของ Flutter | เพิ่มเฉพาะ `flutter_map` 8.3.2 และ `latlong2` 0.10.1 ใช้ OSM เป็นแผนที่พื้นหลังพร้อม attribution ยังไม่เพิ่ม QR, BLE และ WebRTC และจะไม่เพิ่มพร้อมกัน ทำ Android build และ device-first flow ให้เสถียรก่อน (NEXT-9) แล้วค่อยขออนุญาตทีละ package | ตัดสินแล้ว (เจ้าของอนุญาตแผนที่ และ DEC-2 16 พ.ย. 2569) |
+| ADR-13 | VPN และ CGNAT | WireGuard แบบ hub-and-spoke เราเตอร์แปลงเป็นฝ่ายเริ่มเชื่อม (ผ่าน CGNAT ได้) พร้อม PersistentKeepalive hub หลักคือ Home Server (ทางเลือก A) ถ้าเน็ตบ้านมี IP สาธารณะและตั้ง port forwarding UDP 51820 ได้จริง ถ้าไม่ได้จึงพิจารณา VPS (ทางเลือก B) Home Server ใช้ที่อยู่ `10.88.0.2` ทั้งสองทางเลือก | ตัดสินแล้ว (DEC-3 16 พ.ย. 2569) ยังไม่ได้ตรวจเน็ตบ้านและยังไม่ทดสอบกับอุปกรณ์จริง (HW-7) |
 | ADR-14 | วิดีโอสด | MediaMTX ดึง RTSP จากกล้องเฉพาะตอนมีคนดู (on demand) แล้วส่งต่อเป็น WebRTC/LL-HLS ให้แอป backend ออก token อายุสั้นต่อกล้อง และ MediaMTX ถาม backend ผ่าน `authMethod: http` แอปไม่เห็นรหัสกล้องหรือ URL ของ RTSP | backend ทำแล้ว ส่วน MediaMTX และตัวเล่นในแอปยังเป็นข้อเสนอ |
 | ADR-15 | PTZ | Flutter → FastAPI → ONVIF (SOAP + WS-Security digest, stdlib) → กล้องผ่าน VPN เฉพาะเจ้าของกล้อง | ทำแล้ว ทดสอบกับกล้องจำลอง |
 | ADR-16 | รหัสกล้อง | เก็บในไฟล์ JSON นอกฐานข้อมูลและนอก Git (`CAMERA_SECRETS_FILE`) ไม่มี API ใดส่งค่ากลับ การเข้ารหัสไฟล์ (DPAPI หรือ `cryptography`) เป็นงานต่อ | ตัดสินแล้วสำหรับต้นแบบ |
 | ADR-17 | NPK แบบออฟไลน์ | เครื่องวัดเก็บลงหน่วยความจำถาวรก่อน แอปอ่านผ่าน BLE แล้วอัปโหลดเป็นชุดที่ `/api/v1/npk/measurements/batch` ซ้ำได้โดยไม่เกิดข้อมูลซ้ำ (`device_id` + `measurement_id`) และแยก `duplicate` กับ `conflict` | API ทำแล้ว ส่วน BLE และ firmware เป็นข้อเสนอ |
 | ADR-18 | อุปกรณ์จำลองระหว่างพัฒนา | ข้อมูล `simulator`/`test` จาก id ที่ไม่รู้จักยังลงทะเบียนอัตโนมัติเป็นอุปกรณ์จำลองที่ไม่มีเจ้าของ (`ALLOW_SIMULATED_AUTOREGISTER`) และแสดงให้ทุกบัญชีอ่านได้เมื่อ `SHARE_UNOWNED_SIMULATED_DEVICES=true` production ต้องปิดทั้งสองค่า | ตัดสินแล้ว |
+| ADR-19 | Firmware ของ ESP32 | ระบบจริงใช้ ESP-IDF เพราะจัดการ Wi-Fi provisioning, MQTT/TLS, NVS และ FreeRTOS ได้เป็นระบบ ถ้า firmware ปัจจุบันเขียนด้วย Arduino อยู่แล้ว ให้ประเมินต้นทุนการย้ายก่อน ส่วน contract และ backend เหมือนกันไม่ว่าเลือกแบบไหน | ตัดสินแล้วแบบมีเงื่อนไข (DEC-4 16 พ.ย. 2569) ยังไม่รู้ว่า firmware ปัจจุบันเขียนด้วยอะไร (HW-3) |
+
+## คำตอบของเจ้าของ DEC-1 ถึง DEC-4 (16 พ.ย. 2569)
+
+| DEC | คำตอบของเจ้าของ (ย่อ) | ADR | ทำแล้ว | ยังค้าง |
+|---|---|---|---|---|
+| DEC-1 | `device` สำหรับข้อมูลจริงจาก ESP32, `test` สำหรับข้อมูลจำลองเท่านั้น ต้องตรงกับ Data Contract และค่าที่ระบบตรวจจริง | ADR-07 | ตรวจ `contract.py`, JSON Schema, `ingest.py`, แอป, simulator และ smoke test แล้วตรงกัน ย้าย `SIMULATED_SOURCES` ไปไว้ใน `contract.py` คู่กับ `REAL_SOURCES` เพิ่ม test ทุกคู่ของชนิดอุปกรณ์กับ `source` และ test ของแอป ปรับคำอธิบายใน `DATA_CONTRACT.md` ข้อ 2 (enum ไม่เปลี่ยน จึงยังเป็น v1.0) | — |
+| DEC-2 | ยังไม่เพิ่ม QR, BLE และ WebRTC พร้อมกัน ทำ Android build และ device-first flow ให้เสถียรก่อน | ADR-12 | ไม่เพิ่ม package ใด เพิ่มงาน NEXT-9 | `flutter_secure_storage` และ `geolocator` ที่ถามไว้ด้วยยังไม่ได้ตอบ จึงยังไม่เพิ่ม |
+| DEC-3 | Home Server เป็นเป้าหมายหลัก ถ้าบ้านมี Public IP และตั้ง port forwarding ได้จริง ถ้าไม่ได้จึงพิจารณา VPS | ADR-13 | ปรับ `CELLULAR_NETWORK.md`, `ARCHITECTURE.md` และ template ของ WireGuard ให้ทางเลือก A เป็นค่าหลัก | ตรวจเน็ตบ้านและทดสอบจริง (HW-7) |
+| DEC-4 | ESP-IDF สำหรับระบบจริง ถ้า firmware ปัจจุบันเขียนด้วย Arduino ให้พิจารณาต้นทุนการย้ายก่อน | ADR-19 | ใส่ในข้อกำหนด firmware ของ `DEVICE_PROVISIONING.md` ข้อ 4 | ถามคนทำ Hardware ว่า firmware ปัจจุบันเขียนด้วยอะไร (HW-3) |
 
 ## ผลกระทบต่องานเดิม
 

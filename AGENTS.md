@@ -42,7 +42,9 @@ cd app; flutter analyze; flutter test
    migration that has already been applied. Update `models.py` to match.
 4. **Real vs simulated data:** keep `source` end-to-end; the app must keep labelling data whose source is not real
    field data (`device`, or the legacy `gateway`) as
-   "ข้อมูลจำลอง". Never present simulated values as field results.
+   "ข้อมูลจำลอง". Never present simulated values as field results. Owner decision DEC-1: real ESP32 data is
+   always `device` (bench tests too; keep test data apart by MQTT `env` and database), and `simulator`/`test`
+   are for simulated data only. `ingest.py` enforces this per device kind.
 5. **Bad data:** invalid messages go to `ingest_rejects`, never into `sensor_readings`.
 6. **UI styling:** colours/spacing/radii/type sizes live only in `app/lib/core/theme/tokens.dart`.
    Current values come from the owner's Figma concept "AgriTwin — Mobile UI Concept | Research
