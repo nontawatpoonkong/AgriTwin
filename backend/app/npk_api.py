@@ -217,7 +217,17 @@ def upload_batch(body: NpkBatchIn, user: User = Depends(current_user), session: 
             .returning(NpkMeasurement.id)
         ).scalar_one_or_none()
         if inserted is None:  # stored concurrently by another upload of the same batch
-            results.append(ItemResult(measurement_id=m.measurement_id, outcome="duplicate"))
+            existing_hash = session.scalar(
+                select(NpkMeasurement.content_hash).where(
+                    NpkMeasurement.device_id == device.device_id,
+                    NpkMeasurement.measurement_id == m.measurement_id,
+                )
+            )
+            outcome: Outcome = "duplicate" if existing_hash == digest else "conflict"
+            error = None if outcome == "duplicate" else "same measurement_id with different content"
+            if existing_hash is not None:
+                stored[m.measurement_id] = existing_hash
+            results.append(ItemResult(measurement_id=m.measurement_id, outcome=outcome, error=error))
         else:
             stored[m.measurement_id] = digest
             results.append(ItemResult(measurement_id=m.measurement_id, outcome="accepted"))

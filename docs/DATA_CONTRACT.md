@@ -94,7 +94,7 @@ JSON Schema สำหรับทีม firmware: `contracts/telemetry.v1.schema
 | MQTT PUBACK (QoS 1) | broker ได้รับข้อความแล้ว **ยังไม่ได้บันทึกลงฐานข้อมูล** |
 | `AckV1` บน `.../ack` | backend commit ลง PostgreSQL แล้ว (`accepted`) หรือเคยเก็บไว้แล้ว (`duplicate`) หรือปฏิเสธ (`rejected` + `error_code`) |
 
-อุปกรณ์ลบค่าออกจากบัฟเฟอร์เมื่อได้ `accepted` หรือ `duplicate` เท่านั้น ถ้าได้ `rejected` ให้เก็บไว้ใน log ของอุปกรณ์แล้วไม่ส่งซ้ำ ถ้าไม่ได้ ack ภายในเวลาที่กำหนดให้ส่งซ้ำด้วย `message_id` เดิม ข้อความที่ JSON เสียจนอ่าน `message_id` ไม่ได้จะไม่มี ack
+อุปกรณ์ลบค่าออกจากบัฟเฟอร์เมื่อได้ `accepted` หรือ `duplicate` เท่านั้น ถ้าได้ `rejected` ให้หยุดส่งซ้ำอัตโนมัติและเก็บข้อมูลสำหรับตรวจสอบ ไม่ถือว่าส่งสำเร็จ โดยเฉพาะ `message_id_conflict` ต้องแก้ชนกันก่อนดำเนินการต่อ ถ้าไม่ได้ ack ภายในเวลาที่กำหนดให้ส่งซ้ำด้วย `message_id` เดิม ข้อความที่ JSON เสียจนอ่าน `message_id` ไม่ได้จะไม่มี ack
 
 ## 5. Sensor catalog v1
 
@@ -115,7 +115,8 @@ JSON Schema สำหรับทีม firmware: `contracts/telemetry.v1.schema
 |---|---|---|
 | ผ่านทุกกฎ | `accepted` | `telemetry_messages` (raw + provenance) และ `sensor_readings` |
 | ค่าอยู่นอกช่วงสมเหตุสมผล | `accepted` พร้อม `quality = "suspect"` | `sensor_readings` |
-| `message_id` ซ้ำ | `duplicate` จะถูกข้าม | ไม่เก็บซ้ำ |
+| `message_id` ซ้ำ โดย topic และเนื้อหา JSON เหมือนข้อมูลเดิม | `duplicate` จะถูกข้าม | ไม่เก็บซ้ำ |
+| `message_id` ซ้ำ แต่ device, topic หรือเนื้อหาต่างจากข้อมูลเดิม | `rejected` (`message_id_conflict`) | `ingest_rejects`; ไม่ถือว่าข้อมูลใหม่ถูกเก็บแล้ว |
 | JSON ผิด, schema ผิด, หน่วยผิด, topic ไม่ตรง, ไม่ผ่าน registry | `rejected` | `ingest_rejects` ในรูป `code: เหตุผล` |
 
 ## 7. REST API v1
@@ -199,6 +200,9 @@ Base URL ตอนพัฒนา: `http://localhost:8000` (เอกสาร�
 | POST | `/api/v1/media/auth` | สำหรับ MediaMTX เท่านั้น ตอบ 204 เมื่อ token ถูกต้องสำหรับ path และ action เป็น read |
 
 ### `GET /api/v1/health`
+
+สถานะ MQTT `connected` หมายถึงเชื่อม broker และได้รับ SUBACK สำเร็จครบทั้ง telemetry และ status;
+ระหว่างรอหรือเมื่อ subscribe ถูกปฏิเสธเป็น `disconnected`. สถานะนี้ยังไม่ยืนยันการจัดเก็บข้อมูลครบวงจร
 
 ```json
 { "status": "ok", "database": "up", "mqtt": "connected",

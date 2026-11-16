@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     mqtt_port: int = 1883
     mqtt_username: str | None = None
     mqtt_password: str | None = None
+    # Use system trust roots when no CA file is provided. Never disable hostname verification.
+    mqtt_tls_enabled: bool = False
+    mqtt_tls_ca_file: str | None = None
     mqtt_env: str = "dev"  # topic segment: agritwin/{mqtt_env}/devices/+/telemetry
     mqtt_client_id: str = "agritwin-backend"
     # Publish the application-level ack (agritwin/{env}/devices/{id}/ack) after each stored message.

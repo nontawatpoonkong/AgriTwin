@@ -3,6 +3,9 @@
 No BLE device is involved: the tests send what the app would upload after reading the device's queue.
 """
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
 from sqlalchemy import func, select
 
@@ -94,6 +97,34 @@ def test_same_id_with_different_content_is_a_conflict_not_an_overwrite(db, clien
     assert body["conflict"] == 1 and body["results"][0]["outcome"] == "conflict"
     rows = client.get("/api/v1/npk/measurements", headers=alice.headers).json()
     assert next(r for r in rows[0]["readings"] if r["parameter"] == "nitrogen")["value"] == 12.0
+
+
+@pytest.mark.parametrize(
+    "values, expected",
+    [([12.0, 99.0], ["accepted", "conflict"]), ([12.0, 12.0], ["accepted", "duplicate"])],
+)
+def test_concurrent_same_id_checks_content(db, client, alice, npk_device, monkeypatch, values, expected):
+    from sqlalchemy.orm import Session
+
+    barrier = Barrier(2)
+    original_scalars = Session.scalars
+
+    def synchronized_scalars(session, statement, *args, **kwargs):
+        result = original_scalars(session, statement, *args, **kwargs)
+        query = str(statement)
+        if "FROM npk_measurements" in query and "measurement_id IN" in query:
+            barrier.wait(timeout=10)  # both requests observed no existing measurement
+        return result
+
+    monkeypatch.setattr(Session, "scalars", synchronized_scalars)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(
+            lambda n: upload(client, alice, npk_device, [measurement("concurrent-1", n=n)]),
+            values,
+        ))
+    assert all(r.status_code == 200 for r in responses)
+    assert sorted(r.json()["results"][0]["outcome"] for r in responses) == expected
+    assert stored(db) == 1
 
 
 def test_attach_a_plot_later(db, client, alice, npk_device):

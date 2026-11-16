@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from pydantic import ValidationError
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -92,7 +92,8 @@ def _authorize(session: Session, msg: TelemetryV1) -> tuple[str, str] | None:
 
     Creates the simulated device for development simulator/test data when allowed.
     """
-    device = session.get(Device, msg.device_id)
+    # Serialize registry changes (especially disable) with the authorization and insert.
+    device = session.get(Device, msg.device_id, with_for_update=True)
     if device is None:
         if msg.source in SIMULATED_SOURCES and get_settings().allow_simulated_autoregister:
             session.execute(
@@ -105,8 +106,13 @@ def _authorize(session: Session, msg: TelemetryV1) -> tuple[str, str] | None:
                 )
                 .on_conflict_do_nothing(index_elements=[Device.device_id])
             )
-            return None
-        return "device_not_registered", f"device '{msg.device_id}' is not in the device registry"
+            # A concurrent registration can win the insert. Re-read and authorize its
+            # actual kind/lifecycle rather than assuming our simulated insert succeeded.
+            device = session.get(Device, msg.device_id, with_for_update=True, populate_existing=True)
+            if device is None:
+                return "device_not_registered", f"device '{msg.device_id}' is not in the device registry"
+        else:
+            return "device_not_registered", f"device '{msg.device_id}' is not in the device registry"
     if device.lifecycle_state == "disabled":
         return "device_disabled", f"device '{msg.device_id}' is disabled"
     if device.lifecycle_state == "unclaimed" or (device.kind != "simulated" and device.owner_user_id is None):
@@ -166,6 +172,17 @@ def ingest_message(session: Session, topic: str, payload: bytes | str) -> Ingest
 
     if message_pk is None:
         session.rollback()
+        existing = session.scalar(select(TelemetryMessage).where(TelemetryMessage.message_id == msg.message_id))
+        if existing is None or existing.device_id != msg.device_id or existing.topic != topic or existing.raw != data:
+            return _reject(
+                session,
+                topic,
+                raw_text,
+                "message_id_conflict",
+                "message_id was already used for different telemetry",
+                message_id=msg.message_id,
+                device_id=msg.device_id,
+            )
         log.info("duplicate message_id %s ignored", msg.message_id)
         return IngestResult("duplicate", message_id=msg.message_id, device_id=msg.device_id)
 
@@ -207,7 +224,7 @@ def ingest_status(session: Session, topic: str, payload: bytes | str) -> IngestR
         return _reject(session, topic, raw_text, "invalid_status", _format_validation_error(exc))
     if parsed is None or parsed[2] != "status" or parsed[1] != status.device_id:
         return _reject(session, topic, raw_text, "topic_mismatch", "status device_id does not match the topic")
-    device = session.get(Device, status.device_id)
+    device = session.get(Device, status.device_id, with_for_update=True)
     if device is None or device.lifecycle_state in ("unclaimed", "disabled"):
         return _reject(session, topic, raw_text, "device_not_registered", "status from an unknown or disabled device")
     now = datetime.now(timezone.utc)

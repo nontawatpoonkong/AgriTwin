@@ -12,6 +12,7 @@ would subscribe and try to ingest the same messages (harmless thanks to message_
 from __future__ import annotations
 
 import logging
+import ssl
 import threading
 
 import paho.mqtt.client as mqtt
@@ -29,14 +30,23 @@ class MqttIngestWorker:
         self.settings = settings
         self.subscriptions = [telemetry_subscription(settings.mqtt_env), status_subscription(settings.mqtt_env)]
         self.connected = threading.Event()
+        self._pending_subscriptions: set[int] = set()
+        self._subscription_failed = False
         self.counts = {"accepted": 0, "duplicate": 0, "rejected": 0, "errors": 0, "status": 0, "acks": 0}
         self.client = client or mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2, client_id=settings.mqtt_client_id, clean_session=False
         )
         if settings.mqtt_username:
             self.client.username_pw_set(settings.mqtt_username, settings.mqtt_password)
+        if settings.mqtt_tls_enabled:
+            self.client.tls_set(
+                ca_certs=settings.mqtt_tls_ca_file or None,
+                cert_reqs=ssl.CERT_REQUIRED,
+                tls_version=ssl.PROTOCOL_TLS_CLIENT,
+            )
         self.client.reconnect_delay_set(min_delay=1, max_delay=30)
         self.client.on_connect = self._on_connect
+        self.client.on_subscribe = self._on_subscribe
         self.client.on_disconnect = self._on_disconnect
         self.client.on_message = self._on_message
 
@@ -51,16 +61,38 @@ class MqttIngestWorker:
         self.client.loop_stop()
 
     def _on_connect(self, client, userdata, flags, reason_code, properties):
+        self.connected.clear()
+        self._pending_subscriptions.clear()
+        self._subscription_failed = False
         if reason_code.is_failure:
             log.error("MQTT connect failed: %s", reason_code)
             return
         for topic in self.subscriptions:
-            client.subscribe(topic, qos=1)
-        self.connected.set()
-        log.info("MQTT connected, subscribed to %s", ", ".join(self.subscriptions))
+            result, mid = client.subscribe(topic, qos=1)
+            if result != mqtt.MQTT_ERR_SUCCESS or mid is None:
+                self._subscription_failed = True
+                log.error("MQTT subscribe request failed for %s: %s", topic, result)
+            else:
+                self._pending_subscriptions.add(mid)
+        log.info("MQTT connected; awaiting subscription acknowledgements")
+
+    def _on_subscribe(self, client, userdata, mid, reason_code_list, properties):
+        if mid not in self._pending_subscriptions:
+            return
+        self._pending_subscriptions.remove(mid)
+        if not reason_code_list or any(
+            getattr(code, "is_failure", False) or (isinstance(code, int) and code >= 128)
+            for code in reason_code_list
+        ):
+            self._subscription_failed = True
+            log.error("MQTT subscription rejected for message id %s", mid)
+        if not self._pending_subscriptions and not self._subscription_failed:
+            self.connected.set()
+            log.info("MQTT subscriptions acknowledged: %s", ", ".join(self.subscriptions))
 
     def _on_disconnect(self, client, userdata, flags, reason_code, properties):
         self.connected.clear()
+        self._pending_subscriptions.clear()
         log.warning("MQTT disconnected (%s), will retry", reason_code)
 
     def handle(self, topic: str, payload: bytes) -> IngestResult | None:

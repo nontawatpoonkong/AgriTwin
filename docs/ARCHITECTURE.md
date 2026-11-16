@@ -212,6 +212,7 @@ erDiagram
 - `npk_measurements` unique (`device_id`, `measurement_id`)
 - `telemetry_messages.seq` เป็น `BIGINT` แล้ว (แก้ F-1)
 - ข้อมูลเดิมไม่หาย: อุปกรณ์ที่มีอยู่กลายเป็น `kind = simulated` (ถ้าเป็นข้อมูล simulator/test) และ `lifecycle_state = registered` มี test ยืนยันทั้ง upgrade และ downgrade
+- ข้อควรระวัง: downgrade `0002` ลบตาราง/คอลัมน์ใหม่และข้อมูลในนั้น และลด `seq` กลับเป็น INTEGER ไม่ได้ถ้ามีค่ามากกว่า 2,147,483,647; ห้ามใช้กับฐานจริงโดยไม่ประเมินผลและมี backup/restore ที่ตรวจแล้ว
 
 **ตารางที่ยังเป็นข้อเสนอ (ยังไม่สร้าง):** `farms` (กลุ่มของแปลงแบบไม่บังคับ: เพิ่ม `plots.farm_id` nullable), `device_commands` (คิวคำสั่งผ่าน topic `commands`), ประวัติการออกรหัส MQTT (ตอนนี้เก็บเฉพาะ `credential_version` ล่าสุด), PostGIS `geometry(Polygon, 4326)` แทน JSONB เมื่อมีส่วนขยายบนเซิร์ฟเวอร์
 

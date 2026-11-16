@@ -109,12 +109,31 @@ sequenceDiagram
 - **เครื่องมือ (DEC-4, ADR-19):** ระบบจริงใช้ ESP-IDF เพราะมี Wi-Fi provisioning (SoftAP หรือ BLE แบบ Security 2 ตามข้อ 2 ขั้นที่ 5), MQTT client ที่ใช้ TLS ได้, NVS และ FreeRTOS ให้ใช้เป็นระบบ ถ้า firmware ปัจจุบันเขียนด้วย Arduino อยู่แล้ว ให้ประเมินต้นทุนการย้ายก่อน เช่น ส่วนที่ต้องเขียนใหม่ (driver ของเซนเซอร์, MQTT/TLS, บัฟเฟอร์, การตั้ง Wi-Fi) และเวลาที่ต้องทดสอบซ้ำ แล้วให้เจ้าของตัดสิน ไม่ว่าจะเลือกแบบไหน ข้อกำหนดข้างล่าง, contract และ backend ก็เหมือนเดิม
 - เวลา: sync SNTP ผ่านเน็ตของเราเตอร์ก่อนส่ง ถ้ายังไม่ sync ให้เก็บเวลา monotonic ไว้แล้วแปลงเป็น UTC เมื่อ sync ได้ ห้ามส่ง `ts` ที่เดา
 - `message_id` คงที่ต่อการส่งซ้ำ เช่น `{device_id}-{boot_id:08x}-{seq:08x}` โดย `boot_id` เก็บใน NVS
+- ถ้าได้รับ `rejected` / `message_id_conflict` ให้หยุดส่งซ้ำอัตโนมัติและเก็บข้อมูลไว้ตรวจสอบ ไม่ถือว่าเก็บข้อมูลใหม่แล้ว
 - บัฟเฟอร์อยู่ใน flash (NVS/LittleFS) เต็มแล้วทิ้งค่าเก่าสุดและนับไว้ใน status (`buffered`)
 - ตั้ง LWT `state: offline` (retain) และ publish `online` หลังเชื่อมต่อ
 - QoS 1, clean session false ไม่ต้อง subscribe อะไรนอกจาก `ack` (และ `commands` ในอนาคต)
 - เครื่องจำลองที่ทำตามข้อกำหนดเดียวกันบางส่วน: `simulator/simulate.py --status` (status/LWT) ส่วนการรับ ack และบัฟเฟอร์ทดสอบที่ backend ใน `backend/tests/test_device_ingest.py`
 
 ## 5. ไฟล์ของ broker
+
+ตัวอย่าง production bind listener 1883 ภายใน container กับ interface ของ container เพื่อให้ Docker
+forward จาก host loopback ได้; `127.0.0.1` ภายใน container ไม่ใช่ host loopback. ต้องจำกัด host port,
+network ของ container และ firewall ด้วย เพราะ container อื่นที่อยู่ network เดียวกันอาจต่อ listener ได้
+ถ้าไม่เชื่อถือ network ระหว่าง backend กับ broker ให้ backend ใช้ TLS ด้วย `MQTT_TLS_ENABLED=true`,
+`MQTT_TLS_CA_FILE` (ถ้าใช้ private CA) และ `MQTT_HOST` ที่ตรงกับ certificate; ระบบตรวจ CA และ hostname
+ไม่มีตัวเลือกปิด verification. ค่าดั้งเดิม `false` ใช้สำหรับ local development ที่แยกเท่านั้น
+
+`/api/v1/health` แสดง MQTT `connected` หลัง broker ตอบ SUBACK สำเร็จครบทั้ง telemetry และ status;
+ขณะรอหรือถูกปฏิเสธจะแสดง `disconnected`. Connection ที่สำเร็จยังไม่ยืนยัน end-to-end storage หรือ
+ACL ของ field node; ต้องทดสอบผ่าน broker จริงแยกต่างหาก
+
+**Regression แบบแยก:** `backend/tests/test_mqtt_tls_e2e.py` ถูก skip เว้นแต่กำหนดฐานทดสอบที่ล้างได้
+และ `AGRITWIN_TEST_MQTT_PORT`, `AGRITWIN_TEST_MQTT_CA`, `AGRITWIN_TEST_MQTT_WORKER_PASSWORD`,
+`AGRITWIN_TEST_MQTT_NODE_PASSWORD` ชี้ broker TLS ชั่วคราวบน `127.0.0.1`. Broker ทดสอบต้องมีบัญชี
+`worker` อ่าน `agritwin/codexverify/devices/+/telemetry` และ `.../status`, เขียน `.../+/ack`;
+บัญชี `node-01` เขียน topic telemetry และอ่าน ack ของตน. ใช้ certificate/credentials ทดสอบเท่านั้น
+ห้ามชี้ไป broker หรือฐานที่ใช้ร่วมกัน; test ส่ง payload จำลองเข้าฐาน test แม้ใช้ `source: device` เพื่อทดสอบ contract
 
 ```
 python -m app.cli mqtt-sync --passwd-out infra/mosquitto/generated/passwd --acl-out infra/mosquitto/generated/acl \
@@ -124,4 +143,7 @@ docker kill --signal=HUP <mosquitto container>
 
 - `service.passwd` สร้างด้วย `mosquitto_passwd` สำหรับบัญชี backend (เจ้าของตั้งรหัสเอง) และไม่เข้า Git
 - ไฟล์ที่สร้างไม่มีรหัสผ่านจริง มีแต่ hash แต่ก็ไม่ควรเข้า Git (`infra/mosquitto/generated/` ถูก ignore)
+- การปิดอุปกรณ์ล็อก registry row ร่วมกับการตรวจ ingest: ข้อความที่เริ่มก่อนการปิดอาจเสร็จก่อน commit;
+  หลัง commit การปิดแล้ว ingest จะ reject. Broker ยังอาจยอมให้ credential เดิมเชื่อมจนกว่าจะ sync,
+  reload และจัดการ connection เดิมตามนโยบาย จึงห้ามถือว่าการปิดใน DB ตัด broker session ทันที
 - ทางเลือกในอนาคต: Mosquitto dynamic security plugin เพื่อให้ยกเลิกบัญชีได้ทันทีโดยไม่ต้อง reload

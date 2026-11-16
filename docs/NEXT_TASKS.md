@@ -40,6 +40,10 @@ ESP32 → Wi-Fi → Cudy LT300 → AIS 4G → WireGuard → Mosquitto → FastAP
 **งานต่อ (ไม่ต้องรอฮาร์ดแวร์)**
 - [ ] **NEXT-9 Android build และ device-first flow ให้เสถียร (ทำก่อนตาม DEC-2)** สร้าง APK แล้วติดตั้งบน emulator และมือถือจริง ไล่ flow กับ backend + simulator: login → เพิ่มอุปกรณ์ด้วยข้อความฉลาก (field node จะรอเชื่อมต่อจนกว่าจะมี ESP32 จริง เพราะตาม DEC-1 simulator ส่งได้แค่ `simulator` ซึ่ง field node ไม่รับ) → วาดแปลงด้วยการแตะบนแผนที่ OSM แล้วผูกอุปกรณ์ → อุปกรณ์จำลองที่ให้บัญชีทดสอบด้วย `python -m app.cli set-owner` แสดงค่าพร้อมป้าย "ข้อมูลจำลอง" ทั้งตอนไม่มีแปลงและหลังผูกแปลง → ปิดแล้วเปิดแอปใหม่ ตรวจการโหลด tile ของ OSM บน Android, สถานะ loading/empty/error/offline ของทุกหน้าใหม่ และเก็บหลักฐาน (screenshot + log) โดยไม่เพิ่ม package
 - [ ] **NEXT-1 TLS ของ MQTT และ deploy** certificate, `docker-compose.prod.yml`, firewall, สำรองฐานข้อมูล (รวมกับ OPS-1)
+  ความคืบหน้า: backend รองรับ TLS ตรวจ CA/hostname และรายงาน MQTT connected หลัง SUBACK ทั้งสอง topic;
+  broker production ยังเป็นตัวอย่าง ต้องตรวจ network, certificate, สิทธิ์และ deploy จริงแยก. หาก `message_id`
+  ซ้ำแต่ข้อมูลต่าง backend ปฏิเสธเป็น `message_id_conflict` แทนการ ACK ว่าเก็บแล้ว
+  ingest กับการปิด device ใช้ row lock เดียวกัน แต่ broker ยังต้อง sync/reload และจัดการ session เดิมเอง
 - [ ] **NEXT-2 จำกัดการ login ผิด** ต่อบัญชี/IP (claim code จำกัดแล้ว)
 - [ ] **NEXT-3 เข้ารหัสไฟล์รหัสกล้อง** (Windows DPAPI หรือ `cryptography` ต้องขออนุญาต package)
 - [ ] **NEXT-4 Mosquitto dynamic security** เพื่อยกเลิกรหัสได้ทันทีโดยไม่ต้อง reload (ทางเลือกแทน `mqtt-sync`)
@@ -89,7 +93,7 @@ ESP32 → Wi-Fi → Cudy LT300 → AIS 4G → WireGuard → Mosquitto → FastAP
 - **`message_id` จาก `devEui` + `fCnt` อาจชนกัน:** `ARCHITECTURE.md` (แบบ B) เสนอแบบนี้ แต่ frame counter เริ่มนับใหม่หลัง rejoin หรือ reboot ค่าใหม่จะถูกทิ้งเป็น duplicate ควรใช้ id ของ uplink จาก network server หรือเติมส่วนที่เปลี่ยนทุก session (ดู `docs/GW-1_GATEWAY_PLAN.md` หัวข้อ 1)
 - **กราฟจาก simulator ดูเป็นกลุ่มแท่ง:** ข้อมูล dev มีช่วงที่ simulator ไม่ได้รันหลายชั่วโมง กราฟจึงไม่ลากเส้นข้ามช่วงนั้น (ตั้งใจ ไม่ใช่บั๊ก)
 - **ไฟล์ generated ขึ้น modified:** `flutter pub get` เขียน `app/windows/flutter/generated_*` ใหม่ด้วย LF ทำให้ `git status` ขึ้น modified ทั้งที่เนื้อหาไม่เปลี่ยน แก้ได้ด้วย rule ใน `.gitattributes`
-- **`seq` ที่เกิน 2,147,483,647 บันทึกไม่ได้:** contract รับ `seq` เป็นจำนวนเต็ม ≥ 0 โดยไม่จำกัดค่าสูงสุด แต่คอลัมน์ `telemetry_messages.seq` เป็น `INTEGER` ข้อความที่ `seq` เกินจะไม่ถูกเก็บ ไม่ไปที่ `ingest_rejects` และถูกนับเป็น `errors` ใน `/api/v1/health` ตอนนี้ simulator นับจาก 0 จึงยังไม่เจอ เจ้าของโครงการอนุมัติให้เปลี่ยนคอลัมน์เป็น `BIGINT` แล้ว (D-11 ใน `docs/GW-2_LORA_PROTOCOL.md`) แต่ยังไม่ได้ทำ migration
+- **`seq` เกิน 2,147,483,647 (สถานะเดิมก่อน migration 0002):** เดิมคอลัมน์เป็น `INTEGER`; migration 0002 เปลี่ยนเป็น `BIGINT` แล้ว แต่ค่าที่เกินขอบเขต BIGINT ยังต้องมีขีดจำกัดใน contract และ downgrade กลับ INTEGER จะล้มเหลวถ้ามีข้อมูลเกินช่วง
 
 ## ลำดับงานแนะนำ (ช่วงเวลาที่ยังใช้ Claude ได้อีกราว 6 วัน และสอบหัวข้อ 14 พ.ย.)
 

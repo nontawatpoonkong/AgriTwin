@@ -50,6 +50,10 @@
   - ความสามารถของ E22 อ้างอิงจากคู่มือของผู้ผลิต revision 1.3 ซึ่งไม่มีวิธีอ่าน SNR และไม่ได้ระบุ ACK หรือ CRC ที่ผู้ใช้พึ่งได้
 
 ### Changed
+- Backend รองรับ TLS ไป broker โดยตรวจ certificate/hostname และรอ SUBACK ก่อนรายงาน MQTT connected;
+  `message_id` ที่ชนกับ telemetry อื่นถูก reject แทนการ ACK ว่า duplicate. แก้ตัวอย่าง listener ของ broker
+  ให้ Docker forward จาก host ได้ พร้อมระบุข้อจำกัดการเข้าถึงจาก container network (ยังไม่ deploy production)
+- แก้ NPK batch ที่อัปโหลดพร้อมกันให้ตรวจ hash หลัง database conflict ก่อนตอบ `duplicate`; ถ้าเนื้อหาต่างตอบ `conflict`
 - บันทึกคำตอบของเจ้าของ DEC-1 ถึง DEC-4 (16 พ.ย. 2569) ใน `docs/ARCHITECTURE_DECISIONS.md` (ADR-07, ADR-12, ADR-13 และ ADR-19 ใหม่) และ `docs/NEXT_TASKS.md`:
   - DEC-1: ข้อมูลจริงจาก ESP32 ใช้ `source: "device"` และ `test` ใช้กับข้อมูลจำลองเท่านั้น ตรวจแล้วว่า contract, JSON Schema, `ingest.py` และแอปตรงกัน ย้าย `SIMULATED_SOURCES` ไปไว้ใน `contract.py` คู่กับ `REAL_SOURCES` (พฤติกรรมไม่เปลี่ยน) ปรับคำอธิบาย `source` ใน `DATA_CONTRACT.md` (enum ไม่เปลี่ยน ยังเป็น v1.0) และเพิ่มกติกาใน `AGENTS.md` ข้อ 4 test ใหม่: ทุกคู่ของชนิดอุปกรณ์กับ `source` (ESP32 จริงส่ง `test`/`simulator` ไม่ได้ อุปกรณ์จำลองส่ง `device`/`gateway` ไม่ได้), การแบ่งกลุ่มของ `source` เทียบกับ JSON Schema, อุปกรณ์จำลองที่ส่ง `test` ลงทะเบียนอัตโนมัติได้, ข้อมูลจริงจาก id ที่ไม่รู้จักไม่ลงทะเบียนเอง และป้าย "ข้อมูลจำลอง" ของ `test` ในแอป
   - DEC-2: ยังไม่เพิ่ม QR, BLE และ WebRTC และไม่เพิ่มพร้อมกัน งานถัดไปคือ Android build และ device-first flow (NEXT-9)

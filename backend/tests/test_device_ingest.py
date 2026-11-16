@@ -6,6 +6,7 @@ ESP32, router, SIM or broker connection is involved.
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -164,6 +165,86 @@ def test_repeated_messages_are_stored_once_and_acked_as_duplicate(db, client, al
     assert outcomes == ["accepted", "duplicate", "duplicate"]
     assert len(soil_values(db)) == 1
     assert [a["outcome"] for _, a, _ in worker.client.published] == ["accepted", "duplicate", "duplicate"]
+
+
+def test_reused_message_id_with_changed_content_is_rejected(db, client, alice, worker):
+    owned_field_node(db, client, alice)
+    now = datetime.now(timezone.utc)
+    first = reading(7, now, 50.0)
+    changed = reading(7, now, 51.0)
+
+    assert worker.handle(TELEMETRY, first).outcome == "accepted"
+    result = worker.handle(TELEMETRY, changed)
+
+    assert result.outcome == "rejected" and result.error_code == "message_id_conflict"
+    assert len(soil_values(db)) == 1 and soil_values(db)[0][1] == 50.0
+    assert worker.client.published[-1][1]["outcome"] == "rejected"
+    assert worker.client.published[-1][1]["error_code"] == "message_id_conflict"
+
+
+def test_reused_message_id_from_another_device_is_rejected(db, client, alice, worker):
+    owned_field_node(db, client, alice, "node-01")
+    owned_field_node(db, client, alice, "node-02")
+    now = datetime.now(timezone.utc)
+    first = json.loads(reading(7, now, 50.0))
+    other = json.loads(reading(7, now, 60.0, device="node-02"))
+    other["message_id"] = first["message_id"]
+
+    assert worker.handle(TELEMETRY, json.dumps(first).encode()).outcome == "accepted"
+    result = worker.handle("agritwin/dev/devices/node-02/telemetry", json.dumps(other).encode())
+
+    assert result.outcome == "rejected" and result.error_code == "message_id_conflict"
+    assert len(soil_values(db)) == 1 and soil_values(db)[0][1] == 50.0
+    assert worker.client.published[-1][1]["error_code"] == "message_id_conflict"
+
+
+@pytest.mark.parametrize("channel", ["telemetry", "status"])
+def test_ingest_waits_for_concurrent_disable_and_rejects(db, client, alice, worker, channel):
+    from app.models import Device
+    from app.registry import disable_device
+
+    owned_field_node(db, client, alice)
+    device = db.get(Device, "node-01", with_for_update=True, populate_existing=True)
+    disable_device(device, datetime.now(timezone.utc))
+    db.flush()  # hold the uncommitted row lock while the worker tries to authorize
+    topic = TELEMETRY if channel == "telemetry" else STATUS
+    body = (
+        reading(8, datetime.now(timezone.utc), 44.0)
+        if channel == "telemetry"
+        else json.dumps({"schema_version": "1.0", "device_id": "node-01", "state": "online"}).encode()
+    )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(worker.handle, topic, body)
+        try:
+            with pytest.raises(FutureTimeout):
+                future.result(timeout=0.3)
+        finally:
+            db.commit()  # always release the lock, even if the assertion fails
+        result = future.result(timeout=10)
+    assert result.outcome == "rejected"
+    assert result.error_code == ("device_disabled" if channel == "telemetry" else "device_not_registered")
+    assert soil_values(db) == []
+
+
+def test_auto_registration_rechecks_existing_device_after_insert_conflict(db, client, alice, monkeypatch):
+    from app.ingest import ingest_message
+    from app.models import Device
+
+    owned_field_node(db, client, alice)
+    original_get = db.get
+    first_lookup = True
+
+    def stale_lookup(model, ident, **kwargs):
+        nonlocal first_lookup
+        if model is Device and ident == "node-01" and first_lookup:
+            first_lookup = False  # model a concurrent registration after the initial lookup
+            return None
+        return original_get(model, ident, **kwargs)
+
+    monkeypatch.setattr(db, "get", stale_lookup)
+    result = ingest_message(db, TELEMETRY, reading(9, datetime.now(timezone.utc), 44.0, source="simulator"))
+    assert result.outcome == "rejected" and result.error_code == "source_not_allowed"
+    assert soil_values(db) == []
 
 
 # ---------- scenario 9: recovery after a cellular/VPN outage ----------

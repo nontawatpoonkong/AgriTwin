@@ -13,8 +13,11 @@ allow_anonymous false
 password_file /mosquitto/config/generated/passwd
 acl_file /mosquitto/config/generated/acl
 
-# Backend on the same host: plain MQTT on the container network / loopback only.
-listener 1883 127.0.0.1
+# Docker forwards published ports to the container's network interface, not its loopback.
+# Bind inside the container and publish 1883 on host loopback only (see compose example).
+# Other containers on attached networks can still reach this listener: isolate those networks;
+# use TLS for the backend too if the container network is not trusted. Do not expose it publicly.
+listener 1883 0.0.0.0
 
 # Field nodes over the VPN: TLS. Bind to the Home Server's WireGuard address in production
 # (the container sees 0.0.0.0; publish the port only on the VPN interface, see firewall rules).
