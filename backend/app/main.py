@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import router
+from . import api, auth, cameras_api, devices_api, media, npk_api, plots_api
 from .config import get_settings
 from .mqtt_worker import MqttIngestWorker
 
@@ -25,14 +25,15 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="AgriTwin API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="AgriTwin API", version="0.2.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in settings.cors_allow_origins.split(",")],
-        allow_methods=["GET"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
     )
-    app.include_router(router)
+    for module in (api, auth, devices_api, plots_api, npk_api, cameras_api, media):
+        app.include_router(module.router)
     return app
 
 

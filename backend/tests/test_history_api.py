@@ -15,6 +15,16 @@ URL = "/api/v1/devices/node-01/readings"
 _message_ids = count(1)
 
 
+@pytest.fixture(autouse=True)
+def signed_in(client, alice, monkeypatch):
+    """These tests read simulator data that nobody owns, as in development
+    (SHARE_UNOWNED_SIMULATED_DEVICES=true), with a signed-in user."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "share_unowned_simulated_devices", True)
+    client.headers.update(alice.headers)
+
+
 def send(db, ts: str, source: str = "simulator", device: str = "node-01", **values: float) -> None:
     """Ingest one contract-v1 message measured at `ts` with the given sensor values."""
     from app.ingest import ingest_message
@@ -164,9 +174,23 @@ def test_bad_parameters_are_422(db, client, query):
 
 
 def test_source_and_quality_are_kept_per_reading(db, client):
-    send(db, "2026-11-09T10:00:00Z", source="gateway", soil_moisture=40.0)
+    send(db, "2026-11-09T10:00:00Z", source="test", soil_moisture=40.0)
     send(db, "2026-11-09T11:00:00Z", source="simulator", soil_moisture=140.0)  # out of range -> suspect
 
     readings = client.get(URL, params={"sensor_type": "soil_moisture"}).json()["readings"]
 
-    assert [(r["source"], r["quality"]) for r in readings] == [("gateway", "ok"), ("simulator", "suspect")]
+    assert [(r["source"], r["quality"]) for r in readings] == [("test", "ok"), ("simulator", "suspect")]
+
+
+def test_other_users_cannot_read_an_owned_device(db, client, sign_up):
+    """Sharing applies only to unowned simulated devices; once owned, only the owner reads it."""
+    from sqlalchemy import update
+
+    from app.models import Device
+
+    send(db, "2026-11-09T10:00:00Z", soil_moisture=40.0)
+    owner = sign_up()
+    db.execute(update(Device).where(Device.device_id == "node-01").values(owner_user_id=owner.user_id))
+    db.commit()
+    assert client.get(URL).status_code == 404  # alice (the default headers) no longer sees it
+    assert client.get(URL, headers=owner.headers).status_code == 200

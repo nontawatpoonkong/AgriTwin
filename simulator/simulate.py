@@ -1,6 +1,9 @@
-"""AgriTwin sensor simulator: publishes contract-v1 telemetry to MQTT, like a Home Gateway would.
+"""AgriTwin sensor simulator: publishes contract-v1 telemetry to MQTT, like a field node would.
 
 Every message is marked source="simulator" so the app can label it as simulated data.
+With --status each simulated node also publishes its retained status and an offline LWT
+(agritwin/{env}/devices/{id}/status), like the ESP32 firmware is expected to.
+For a broker with password_file/acl_file pass --username/--password (or MQTT_USERNAME/MQTT_PASSWORD).
 
 Examples:
   python simulate.py                          # 2 devices, every 10 s, forever
@@ -14,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import time
 import uuid
@@ -21,7 +25,7 @@ from datetime import datetime, timezone
 
 import paho.mqtt.client as mqtt
 
-# Mirrors backend/app/contract.py SENSOR_CATALOG (kept separate so this script can run on a gateway
+# Mirrors backend/app/contract.py SENSOR_CATALOG (kept separate so this script can run on any
 # machine without the backend code). name: (unit, start, min, max, max_step)
 SENSORS = {
     "soil_moisture": ("%", 45.0, 15.0, 85.0, 1.5),
@@ -72,15 +76,28 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--bad", action="store_true", help="also publish one invalid message per round")
     ap.add_argument("--duplicate", action="store_true", help="publish every message twice")
+    ap.add_argument("--status", action="store_true", help="publish retained online status and an offline LWT")
+    ap.add_argument("--username", default=os.environ.get("MQTT_USERNAME"), help="broker user (default MQTT_USERNAME)")
+    ap.add_argument("--password", default=os.environ.get("MQTT_PASSWORD"), help="broker password (default MQTT_PASSWORD)")
     args = ap.parse_args()
 
     rng = random.Random(args.seed)
     nodes = [FakeNode(f"sim-node-{i + 1:02d}", rng) for i in range(args.devices)]
 
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"agritwin-sim-{uuid.uuid4().hex[:6]}")
+    if args.username:
+        client.username_pw_set(args.username, args.password)
+    if args.status and len(nodes) == 1:
+        # The broker publishes this if the simulator disappears without disconnecting (one LWT per client).
+        offline = {"schema_version": "1.0", "device_id": nodes[0].device_id, "state": "offline"}
+        client.will_set(f"agritwin/{args.env}/devices/{nodes[0].device_id}/status", json.dumps(offline), qos=1, retain=True)
     client.connect(args.host, args.port, keepalive=30)
     client.loop_start()
     print(f"connected to mqtt://{args.host}:{args.port}  (Ctrl+C to stop)")
+    if args.status:
+        for node in nodes:
+            online = {"schema_version": "1.0", "device_id": node.device_id, "state": "online", "fw_version": "simulator"}
+            client.publish(f"agritwin/{args.env}/devices/{node.device_id}/status", json.dumps(online), qos=1, retain=True)
 
     rounds = 0
     try:

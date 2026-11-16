@@ -3,6 +3,19 @@
 ## Unreleased
 
 ### Added
+- **สถาปัตยกรรมไม่มี Gateway และ Device-first** (16 พ.ย. 2569) ESP32 ส่ง MQTT ตรงผ่าน Wi-Fi + Cudy LT300 (AIS 4G) + WireGuard แทน LoRa/Home Gateway ยังไม่ได้ทดสอบกับฮาร์ดแวร์จริงข้อใด (`docs/ARCHITECTURE.md`, `docs/ARCHITECTURE_DECISIONS.md`):
+  - migration 0002 (ย้อนกลับได้ ข้อมูลเดิมไม่หาย): `users`, `user_sessions`, คอลัมน์ registry/lifecycle/รหัส MQTT ของ `devices`, `plots` (GeoJSON), `device_plot_assignments` (ช่วงเวลา), `npk_measurements`, `camera_configs` และ `telemetry_messages.seq` เป็น BIGINT
+  - login ด้วยอีเมลและรหัสผ่าน (scrypt, token เก็บแค่ SHA-256) และคำสั่ง `python -m app.cli create-user` (เจ้าของพิมพ์รหัสผ่านเอง)
+  - Add Device ด้วย claim code บนฉลากโดยไม่ต้องมีฟาร์มหรือแปลง ล็อกเมื่อผิดซ้ำ รหัส MQTT ต่ออุปกรณ์ที่เก็บเป็น hash แบบ Mosquitto ปิดอุปกรณ์และออกรหัสใหม่ได้ สถานะ lifecycle/connectivity/การผูกแปลงแยกกัน
+  - MQTT: topic `status` (retain + LWT) และ `ack` ระดับแอปพลิเคชันหลัง commit ฐานข้อมูล, ตรวจ registry ก่อนเก็บ, `source: "device"` สำหรับข้อมูลจริง, JSON Schema ของ status และ ack
+  - แปลง: ตรวจ polygon (ปิดวง, จำนวนจุด, ตัดกันเอง, พิกัด) คำนวณพื้นที่บนทรงรี WGS84 เป็นไร่ สร้างแปลงพร้อมผูกอุปกรณ์ ย้ายแปลงโดยค่าเดิมยังเป็นของแปลงเดิม และอ่านค่าตามแปลง
+  - NPK แบบพกพา: อัปโหลดเป็นชุดที่ส่งซ้ำได้ (duplicate/conflict) ไม่ต้องมีแปลง ผูกแปลงทีหลังได้
+  - กล้อง: ลงทะเบียนด้วย IP ส่วนตัว เก็บรหัสกล้องนอกฐานข้อมูลและนอก Git ตรวจสถานะ PTZ ผ่าน ONVIF และ token อายุสั้นสำหรับ MediaMTX
+  - `python -m app.cli register-device`, `mqtt-sync` (สร้าง `password_file`/`acl_file`), `set-owner`, `media-sync`
+  - Flutter: หน้า login, Dashboard อุปกรณ์ (เพิ่มอุปกรณ์, ป้ายการผูกแปลง), รายละเอียดอุปกรณ์, ตัววาดแปลงบนแผนที่ OpenStreetMap (`flutter_map` 8.3.2 และ `latlong2` 0.10.1 ตามที่เจ้าของอนุญาต) พร้อมพื้นที่เป็นไร่, รายการ/รายละเอียดแปลง, กล้อง (สถานะ + PTZ) และ NPK ส่วนสแกน QR, ตั้ง Wi-Fi ให้อุปกรณ์, BLE และภาพสดแสดงว่ายังไม่รองรับ
+  - infra: template ของ Mosquitto production (TLS), MediaMTX, WireGuard (hub, Home Server, เราเตอร์แปลง), firewall ของ Windows และ docker compose override (ค่าตัวอย่างเท่านั้น)
+  - เอกสาร: `DEVICE_PROVISIONING.md`, `CELLULAR_NETWORK.md`, `VPN_CAMERA_STREAMING.md`, `PLOT_MAPPING.md`, `NPK_OFFLINE_SYNC.md`, `ARCHITECTURE_DECISIONS.md` พร้อม diagram 7 แบบ
+  - test ใหม่ทั้ง backend และ Flutter ครอบคลุม 15 สถานการณ์ของงานนี้ (ฮาร์ดแวร์ใช้ตัวจำลอง)
 - `CLAUDE.md` ที่ import `AGENTS.md` ด้วยบรรทัด `@AGENTS.md` เพื่อให้ Claude Code โหลดกติกาชุดเดียวกับ Codex ทุกครั้ง (แก้กติกาที่ `AGENTS.md` ที่เดียว)
 - Android: ตั้ง `usesCleartextTraffic` เฉพาะใน manifest ของ debug/profile เพื่อให้ระบบเครือข่ายของ Android เอง (เช่น WebView) คุยกับ API แบบ HTTP ตอนพัฒนาได้ ส่วน HTTP client ของ Dart ไม่ได้อ่านค่านี้ และเรียก `http://` ได้อยู่แล้ว (APP-0)
 - History API `GET /api/v1/devices/{device_id}/readings` กรองตาม `sensor_type` และช่วงเวลา `from` (รวมขอบ) ถึง `to` (ไม่รวมขอบ) มี `limit` 1–5000 (ค่าเริ่มต้น 1000) เรียงจากเก่าไปใหม่ ถ้าเกิน limit จะได้ค่าล่าสุดพร้อม `truncated: true` ทุกค่ามี `source` และ `quality` (BE-1)
@@ -37,6 +50,8 @@
   - ความสามารถของ E22 อ้างอิงจากคู่มือของผู้ผลิต revision 1.3 ซึ่งไม่มีวิธีอ่าน SNR และไม่ได้ระบุ ACK หรือ CRC ที่ผู้ใช้พึ่งได้
 
 ### Changed
+- ทุก endpoint ของ API ยกเว้น `/health` ต้อง login และเห็นเฉพาะอุปกรณ์ของตัวเอง ข้อมูล simulator/test จาก id ที่ไม่รู้จักยังลงทะเบียนอัตโนมัติเป็นอุปกรณ์จำลองระหว่างพัฒนา (ปิดได้ด้วย `ALLOW_SIMULATED_AUTOREGISTER=false`) ส่วนข้อมูลจริงจากอุปกรณ์ที่ไม่ได้ลงทะเบียนถูกปฏิเสธ (16 พ.ย. 2569)
+- `docs/ARCHITECTURE.md` และ `docs/DATA_CONTRACT.md` เขียนใหม่ตามสถาปัตยกรรมไม่มี Gateway, `AGENTS.md` แก้ stack และกฎข้อ 4 (ข้อมูลจริง = `device` หรือ `gateway` เดิม), `GW-1_GATEWAY_PLAN.md` และ `GW-2_LORA_PROTOCOL.md` ติดป้าย legacy, smoke test ต้อง login (`--email`), simulator มี `--status` และรองรับ broker ที่มีรหัสผ่าน (16 พ.ย. 2569)
 - UI ของ Dashboard และหน้ากราฟจัดตาม Figma "AgriTwin — Mobile UI Concept | Research Proposal" ของเจ้าของโปรเจกต์ (Screen 01 Home, Screen 04 Sensor): ค่าใน `tokens.dart` มาจากเฟรม Design Tokens ของไฟล์นั้นแทนค่าชั่วคราว (ยังไม่ใช่ Kaset App ซึ่งรอภาพอ้างอิงในงาน UI-1) ส่วนที่ Figma มีแต่ระบบยังไม่มีข้อมูล เช่น พยากรณ์อากาศ ตัวเลือกฟาร์ม แบตเตอรี่/RSSI และแถบเมนูล่าง ไม่ได้ทำ และไม่ใส่ข้อมูลตัวอย่างแทน (UI-2)
 - ข้อความ error บนจอเป็นเหตุผลสั้น ๆ ภาษาไทยเท่านั้น เช่น "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้" หรือ "เซิร์ฟเวอร์ไม่ตอบสนอง (หมดเวลา)" ส่วนรายละเอียดทางเทคนิค (exception, URL, รหัส HTTP, `detail` จาก error ของ API) ไปที่ log (`flutter run` หรือ `adb logcat -s flutter`) โดยปิดรหัสผ่านใน URL และค่าของ query ที่ดูเหมือนรหัสเป็น `***` ตัดความยาวไม่เกิน 300 ตัวอักษร และไม่คัดลอก body ที่ไม่ใช่ JSON error ของ API ข้อผิดพลาดอื่นที่ไม่ได้มาจาก API แสดงว่า "เกิดข้อผิดพลาดที่ไม่คาดคิด" และเขียน stack trace ลง log เดิมหน้า error และการ์ดกราฟแสดงข้อความ exception ยาวทั้งก้อน
 - แถบ stale แสดงเหตุผลสั้นตามด้วย "กำลังแสดงข้อมูลล่าสุด เมื่อ …" และแสดงวันที่ด้วยเมื่อข้อมูลล่าสุดไม่ใช่ของวันนี้ (เวลาอัปเดตในหน้ากราฟก็เช่นกัน) เดิมแสดงแค่เวลา ข้อมูลที่ค้างข้ามวันจึงดูเหมือนเป็นของวันนี้

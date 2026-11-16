@@ -5,6 +5,5 @@ import 'core/config.dart';
 import 'data/api_client.dart';
 
 void main() {
-  final api = AgriTwinApi(baseUrl: AppConfig.apiBaseUrl);
-  runApp(AgriTwinApp(source: api, historySource: api));
+  runApp(AgriTwinApp(api: AgriTwinApi(baseUrl: AppConfig.apiBaseUrl)));
 }

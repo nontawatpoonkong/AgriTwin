@@ -128,12 +128,18 @@ void main() {
 
   group('splitAtGaps', () {
     test('breaks the line where data is missing for much longer than usual', () {
-      final readings = [for (final m in [0, 10, 20, 200, 210]) _reading(m)];
+      final readings = [
+        for (final m in [0, 10, 20, 200, 210]) _reading(m)
+      ];
       expect(splitAtGaps(readings).map((s) => s.length), [3, 2]);
     });
 
     test('keeps a steady series in one piece', () {
-      expect(splitAtGaps([for (final m in [0, 10, 20, 30]) _reading(m)]).length, 1);
+      expect(
+          splitAtGaps([
+            for (final m in [0, 10, 20, 30]) _reading(m)
+          ]).length,
+          1);
       expect(splitAtGaps([_reading(0)]).single.length, 1);
       expect(splitAtGaps(const []), isEmpty);
     });
@@ -174,7 +180,7 @@ void main() {
       final device = DashboardLatest.fromJson(json).devices.single;
       await tester.pumpWidget(_page(FakeHistorySource((_) async => _history(), device: device)));
       await tester.pump();
-      expect(find.text('อัปเดต ${formatDayTime(device.lastSeenAt)} น.'), findsOneWidget);
+      expect(find.text('อัปเดต ${formatDayTime(device.lastSeenAt!)} น.'), findsOneWidget);
     });
 
     testWidgets('real gateway data has no simulated badge', (tester) async {

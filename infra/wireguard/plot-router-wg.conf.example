@@ -1,0 +1,20 @@
+# Plot router (Cudy LT300 V3.0, AIS 4G Nano SIM) as a WireGuard CLIENT. docs/CELLULAR_NETWORK.md
+# Cudy's product page lists WireGuard as VPN client and server; its FAQ imports a .conf file
+# (VPN > VPN Client > WireGuard). Verify on the actual unit and firmware before relying on it,
+# especially: split routing by AllowedIPs, and whether traffic FROM the tunnel TO the router's LAN
+# (Home Server -> camera RTSP/ONVIF) is forwarded. NOT TESTED. Placeholders only.
+
+[Interface]
+# Router LAN for plot 1 must be changed from the factory default to 10.89.1.1/24 (LAN settings).
+Address = 10.88.0.11/24
+PrivateKey = <PLOT1_ROUTER_PRIVATE_KEY>
+# DNS is not needed for AgriTwin traffic (devices use IP addresses of the VPN).
+
+[Peer]
+PublicKey = <HUB_PUBLIC_KEY>
+# The hub's public address: the Home Server's line (Option A) or the VPS (Option B).
+Endpoint = <HUB_PUBLIC_IP_OR_NAME>:51820
+# Split tunnel: only the Home Server/VPN subnet goes through the tunnel; the ESP32 needs nothing else.
+AllowedIPs = 10.88.0.0/24
+# AIS cellular is likely behind CGNAT: the router must send keepalives so the tunnel stays reachable.
+PersistentKeepalive = 25

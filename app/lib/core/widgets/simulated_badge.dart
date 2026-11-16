@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../theme/tokens.dart';
 
-/// Label for anything that is not real field data (source != "gateway"). See AGENTS.md rule 4.
+/// Label for anything that is not real field data (source other than "device" or the legacy
+/// "gateway"). See AGENTS.md rule 4.
 /// Styled like the design's "DEMO DATA" chip, but the text stays Thai.
 class SimulatedBadge extends StatelessWidget {
   const SimulatedBadge({super.key});

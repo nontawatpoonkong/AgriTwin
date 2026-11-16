@@ -1,0 +1,36 @@
+# MediaMTX (video service) template for live camera viewing (docs/VPN_CAMERA_STREAMING.md).
+# NOT RUN OR TESTED YET: no camera, VPN or MediaMTX instance has been used with this file.
+# Check every key against the documentation of the MediaMTX version you deploy.
+#
+# `python -m app.cli media-sync --template infra/mediamtx/mediamtx.yml.example --out infra/mediamtx/mediamtx.yml`
+# appends one on-demand path per camera (with its RTSP credentials). The output contains camera passwords:
+# it is ignored by Git and must stay on the Home Server.
+
+logLevel: info
+
+# Readers must hold a short-lived token issued by the AgriTwin API for that camera path.
+authMethod: http
+authHTTPAddress: http://host.docker.internal:8000/api/v1/media/auth
+authHTTPExclude:
+  - action: api
+  - action: metrics
+  - action: pprof
+
+# Only what the app needs. Keep these ports reachable from the VPN/LAN only, never from the Internet.
+rtsp: no
+rtmp: no
+srt: no
+hls: yes
+hlsAddress: :8888
+hlsVariant: lowLatency
+webrtc: yes
+webrtcAddress: :8889
+api: no
+metrics: no
+
+pathDefaults:
+  # Pull from the camera only while someone watches; stop shortly after the last viewer leaves.
+  sourceOnDemand: yes
+  sourceOnDemandStartTimeout: 10s
+  sourceOnDemandCloseAfter: 10s
+  rtspTransport: tcp

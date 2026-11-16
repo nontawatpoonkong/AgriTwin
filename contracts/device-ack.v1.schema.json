@@ -1,0 +1,52 @@
+{
+  "additionalProperties": false,
+  "description": "Server -> device on agritwin/{env}/devices/{device_id}/ack, sent only after the database commit.\n\nMQTT PUBACK (QoS 1) only means the broker has the message; this ack means it is stored (or was\nalready stored). A device deletes a buffered reading only after outcome \"accepted\" or \"duplicate\".",
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "message_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Message Id",
+      "type": "string"
+    },
+    "outcome": {
+      "enum": [
+        "accepted",
+        "duplicate",
+        "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+    },
+    "received_at": {
+      "format": "date-time",
+      "title": "Received At",
+      "type": "string"
+    },
+    "error_code": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error Code"
+    }
+  },
+  "required": [
+    "schema_version",
+    "message_id",
+    "outcome",
+    "received_at"
+  ],
+  "title": "AckV1",
+  "type": "object"
+}

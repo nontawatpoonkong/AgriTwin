@@ -6,7 +6,10 @@ WARNING: integration tests drop and recreate all tables in that database, so the
 the database name ends with "_test" and differs from the one in DATABASE_URL.
 """
 
+import itertools
 import os
+import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -48,6 +51,16 @@ _UNSAFE_REASON = unsafe_test_database_reason(
 if TEST_DATABASE_URL:
     os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["MQTT_ENABLED"] = "false"
+# Test-only values (no real secret): camera credentials go to a throwaway folder, video URLs are fake.
+_TEST_TMP = Path(tempfile.mkdtemp(prefix="agritwin-tests-"))
+os.environ["CAMERA_SECRETS_FILE"] = str(_TEST_TMP / "camera_credentials.json")
+os.environ["MEDIA_TOKEN_SECRET"] = "test-only-media-token-key"
+os.environ["MEDIA_WEBRTC_BASE_URL"] = "http://media.test:8889"
+os.environ["MEDIA_HLS_BASE_URL"] = "http://media.test:8888"
+os.environ["DEVICE_MQTT_HOST"] = "10.88.0.2"
+os.environ["ALLOW_SIMULATED_AUTOREGISTER"] = "true"
+os.environ["SHARE_UNOWNED_SIMULATED_DEVICES"] = "false"
+TEST_PASSWORD = "correct horse battery staple"  # test accounts only
 
 
 def pytest_configure(config):
@@ -93,3 +106,60 @@ def client(db):
 
     with TestClient(create_app()) as c:
         yield c
+
+
+# ---------- accounts and devices ----------
+_emails = itertools.count(1)
+
+
+@dataclass
+class SignedIn:
+    user_id: int
+    email: str
+    headers: dict
+
+
+@pytest.fixture()
+def sign_up(db, client):
+    """sign_up() -> a new user, already signed in through the API (Bearer headers in .headers)."""
+    from app.auth import create_user
+
+    def _make(email: str | None = None) -> SignedIn:
+        email = email or f"user{next(_emails)}@example.test"
+        user = create_user(db, email, TEST_PASSWORD)
+        db.commit()
+        response = client.post("/api/v1/auth/login", json={"email": email, "password": TEST_PASSWORD})
+        assert response.status_code == 200, response.text
+        return SignedIn(user.id, email, {"Authorization": f"Bearer {response.json()['access_token']}"})
+
+    return _make
+
+
+@pytest.fixture()
+def alice(sign_up):
+    return sign_up("alice@example.test")
+
+
+@pytest.fixture()
+def bob(sign_up):
+    return sign_up("bob@example.test")
+
+
+def register_device(db, device_id: str = "node-01", kind: str = "field_node") -> str:
+    """Factory registration; returns the claim code (as printed on the label)."""
+    from app.registry import register_device as _register
+
+    _, code = _register(db, device_id, kind)
+    db.commit()
+    return code
+
+
+def claim(client, who: SignedIn, device_id: str, code: str, **extra):
+    return client.post("/api/v1/devices/claim", json={"device_id": device_id, "claim_code": code, **extra}, headers=who.headers)
+
+
+def owned_field_node(db, client, who: SignedIn, device_id: str = "node-01") -> dict:
+    """A field node claimed by `who`; returns the claim response (with the one-time provisioning bundle)."""
+    response = claim(client, who, device_id, register_device(db, device_id))
+    assert response.status_code == 200, response.text
+    return response.json()

@@ -11,4 +11,22 @@ class AppConfig {
   );
 
   static const Duration pollInterval = Duration(seconds: 5);
+
+  /// Base map tiles. The default is the OpenStreetMap tile server, which allows light use only
+  /// (https://operations.osmfoundation.org/policies/tiles/): the map must show the attribution and
+  /// requests must identify the app. Point MAP_TILE_URL at another provider for heavier use.
+  static const String mapTileUrl = String.fromEnvironment(
+    'MAP_TILE_URL',
+    defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  );
+
+  /// Sent in the tiles' User-Agent. Change it together with the Android applicationId.
+  static const String tileUserAgentPackage = String.fromEnvironment(
+    'TILE_USER_AGENT_PACKAGE',
+    defaultValue: 'com.example.agritwin_app',
+  );
+
+  /// Where the map opens when there is no plot to show yet (central Thailand).
+  static const double defaultMapLatitude = 13.75;
+  static const double defaultMapLongitude = 100.50;
 }

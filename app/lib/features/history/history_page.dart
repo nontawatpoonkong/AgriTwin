@@ -165,8 +165,10 @@ class _DeviceStatusCard extends StatelessWidget {
   final DeviceLatest device;
   final DateTime now;
 
-  static String _sourceLabel(String source) => switch (source) {
-        'gateway' => 'Gateway (ข้อมูลจริง)',
+  static String _sourceLabel(String? source) => switch (source) {
+        null => 'ยังไม่มีข้อมูล',
+        'device' => 'อุปกรณ์ภาคสนาม (ข้อมูลจริง)',
+        'gateway' => 'Gateway (ข้อมูลจริง, ระบบเดิม)',
         'simulator' => 'Simulator',
         'test' => 'ทดสอบระบบ',
         _ => source,
@@ -221,7 +223,9 @@ class _DeviceStatusCard extends StatelessWidget {
               const SizedBox(width: AppTokens.space1),
               Expanded(
                 child: Text(
-                  'อัปเดต ${formatClockOrDay(device.lastSeenAt, now)} น.',
+                  device.lastSeenAt == null
+                      ? 'ยังไม่เคยเชื่อมต่อ'
+                      : 'อัปเดต ${formatClockOrDay(device.lastSeenAt!, now)} น.',
                   style: theme.textTheme.labelSmall,
                 ),
               ),
@@ -376,8 +380,7 @@ class _LatestValues extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final readings = [...device.readings]
-      ..sort((a, b) => sensorRank(a.sensorType).compareTo(sensorRank(b.sensorType)));
+    final readings = [...device.readings]..sort((a, b) => sensorRank(a.sensorType).compareTo(sensorRank(b.sensorType)));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

@@ -7,20 +7,30 @@ import '../../core/widgets/stale_banner.dart';
 import '../../core/widgets/ui_parts.dart';
 import '../../data/api_client.dart';
 import '../../data/models.dart';
+import '../devices/add_device_page.dart';
+import '../devices/device_detail_page.dart';
 import '../history/history_page.dart';
+import '../plots/plot_list_page.dart';
 import 'dashboard_controller.dart';
 import 'widgets/device_card.dart';
 import 'widgets/status_hero.dart';
 import 'widgets/trend_card.dart';
 
-/// Home screen, laid out like the design's "Home Dashboard": app header, greeting, a summary card,
-/// a 24-hour trend card and the latest value of every sensor per device. Only data the system has
-/// is shown; the design's weather, farm selector, notifications and AI card are not built yet.
+/// Home screen and device dashboard, laid out like the design's "Home Dashboard": app header,
+/// greeting, a summary card, a 24-hour trend card and every device with its plot status and latest
+/// values. Devices need no farm or plot; "เพิ่มอุปกรณ์" adds one with its label code. Only data the
+/// system has is shown; the design's weather, farm selector, notifications and AI card are not built.
 class DashboardPage extends StatefulWidget {
   const DashboardPage({
     super.key,
     required this.source,
     this.historySource,
+    this.deviceApi,
+    this.plotApi,
+    this.cameraApi,
+    this.npkApi,
+    this.userLabel,
+    this.onSignOut,
     this.pollInterval = AppConfig.pollInterval,
     this.clock,
   });
@@ -29,6 +39,14 @@ class DashboardPage extends StatefulWidget {
 
   /// Enables the trend card and tapping a sensor card to open its chart (APP-1).
   final HistorySource? historySource;
+
+  /// Enable adding devices, device details and plots; tests may leave them out.
+  final DeviceApi? deviceApi;
+  final PlotApi? plotApi;
+  final CameraApi? cameraApi;
+  final NpkApi? npkApi;
+  final String? userLabel;
+  final Future<void> Function()? onSignOut;
   final Duration pollInterval;
 
   /// "Now" for the greeting before the first response; tests pass a fixed clock.
@@ -76,7 +94,13 @@ class _DashboardPageState extends State<DashboardPage> {
                 AppTokens.space6,
               ),
               children: [
-                _Header(onRefresh: _refresh),
+                _Header(
+                  onRefresh: _refresh,
+                  onAddDevice: widget.deviceApi == null ? null : _addDevice,
+                  onPlots: widget.plotApi == null ? null : _openPlots,
+                  onSignOut: widget.onSignOut,
+                  userLabel: widget.userLabel,
+                ),
                 const SizedBox(height: AppTokens.space4),
                 _Greeting(now: _controller.data?.serverTime ?? (widget.clock ?? DateTime.now)()),
                 const SizedBox(height: AppTokens.space3),
@@ -107,7 +131,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return [
       if (error != null) StaleBanner(error: error, lastSuccessAt: _controller.lastSuccessAt),
       if (data.devices.isEmpty)
-        const _EmptyView()
+        _EmptyView(onAddDevice: widget.deviceApi == null ? null : _addDevice)
       else ...[
         StatusHero(data: data),
         if (widget.historySource != null && trend != null) ...[
@@ -135,6 +159,7 @@ class _DashboardPageState extends State<DashboardPage> {
             device: d,
             serverTime: data.serverTime,
             onOpenHistory: widget.historySource == null ? null : (r) => _openHistory(d, r.sensorType),
+            onOpenDevice: _canOpenDevice ? () => _openDevice(d.deviceId) : null,
           ),
         ),
       ],
@@ -151,6 +176,45 @@ class _DashboardPageState extends State<DashboardPage> {
       if (d.readings.isNotEmpty) return (d, d.readings.first.sensorType);
     }
     return null;
+  }
+
+  bool get _canOpenDevice => widget.historySource != null && widget.deviceApi != null && widget.plotApi != null;
+
+  Future<void> _openDevice(String deviceId) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DeviceDetailPage(
+          deviceId: deviceId,
+          source: widget.historySource!,
+          deviceApi: widget.deviceApi!,
+          plotApi: widget.plotApi!,
+          cameraApi: widget.cameraApi,
+          npkApi: widget.npkApi,
+          clock: widget.clock,
+        ),
+      ),
+    );
+    if (mounted) _refresh();
+  }
+
+  Future<void> _addDevice() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AddDevicePage(
+          deviceApi: widget.deviceApi!,
+          plotApi: widget.plotApi,
+          onOpenDevice: _canOpenDevice ? _openDevice : null,
+        ),
+      ),
+    );
+    if (mounted) _refresh();
+  }
+
+  Future<void> _openPlots() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => PlotListPage(plotApi: widget.plotApi!)),
+    );
+    if (mounted) _refresh();
   }
 
   void _openHistory(DeviceLatest device, String sensorType) {
@@ -170,9 +234,13 @@ class _DashboardPageState extends State<DashboardPage> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.onRefresh});
+  const _Header({required this.onRefresh, this.onAddDevice, this.onPlots, this.onSignOut, this.userLabel});
 
   final VoidCallback onRefresh;
+  final VoidCallback? onAddDevice;
+  final VoidCallback? onPlots;
+  final Future<void> Function()? onSignOut;
+  final String? userLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -215,20 +283,49 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        SizedBox.square(
-          dimension: AppTokens.logoSize,
-          child: Material(
-            color: AppTokens.surface,
-            shape: const CircleBorder(side: BorderSide(color: AppTokens.border)),
-            child: IconButton(
-              tooltip: 'รีเฟรช',
-              padding: EdgeInsets.zero,
-              icon: const Icon(Icons.refresh, size: 20, color: AppTokens.textPrimary),
-              onPressed: onRefresh,
-            ),
+        if (onAddDevice != null) ...[
+          _RoundButton(tooltip: 'เพิ่มอุปกรณ์', icon: Icons.add, onPressed: onAddDevice!),
+          const SizedBox(width: AppTokens.space2),
+        ],
+        if (onPlots != null) ...[
+          _RoundButton(tooltip: 'แปลงของฉัน', icon: Icons.map_outlined, onPressed: onPlots!),
+          const SizedBox(width: AppTokens.space2),
+        ],
+        _RoundButton(tooltip: 'รีเฟรช', icon: Icons.refresh, onPressed: onRefresh),
+        if (onSignOut != null) ...[
+          const SizedBox(width: AppTokens.space2),
+          _RoundButton(
+            tooltip: userLabel == null ? 'ออกจากระบบ' : 'ออกจากระบบ ($userLabel)',
+            icon: Icons.logout,
+            onPressed: () => onSignOut!(),
           ),
-        ),
+        ],
       ],
+    );
+  }
+}
+
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({required this.tooltip, required this.icon, required this.onPressed});
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      dimension: AppTokens.logoSize,
+      child: Material(
+        color: AppTokens.surface,
+        shape: const CircleBorder(side: BorderSide(color: AppTokens.border)),
+        child: IconButton(
+          tooltip: tooltip,
+          padding: EdgeInsets.zero,
+          icon: Icon(icon, size: 20, color: AppTokens.textPrimary),
+          onPressed: onPressed,
+        ),
+      ),
     );
   }
 }
@@ -252,7 +349,9 @@ class _Greeting extends StatelessWidget {
 }
 
 class _EmptyView extends StatelessWidget {
-  const _EmptyView();
+  const _EmptyView({this.onAddDevice});
+
+  final VoidCallback? onAddDevice;
 
   @override
   Widget build(BuildContext context) {
@@ -263,13 +362,19 @@ class _EmptyView extends StatelessWidget {
         children: [
           const Icon(Icons.sensors_off, size: 48, color: AppTokens.textMuted),
           const SizedBox(height: AppTokens.space3),
-          Text('ยังไม่มีข้อมูลจากอุปกรณ์', style: theme.textTheme.titleMedium),
+          Text('ยังไม่มีอุปกรณ์', style: theme.textTheme.titleMedium),
           const SizedBox(height: AppTokens.space2),
           Text(
-            'ลองรัน simulator: python simulator/simulate.py',
+            onAddDevice == null
+                ? 'ลองรัน simulator: python simulator/simulate.py'
+                : 'เพิ่มอุปกรณ์ได้เลยโดยไม่ต้องสร้างฟาร์มหรือแปลงก่อน',
             style: theme.textTheme.bodySmall,
             textAlign: TextAlign.center,
           ),
+          if (onAddDevice != null) ...[
+            const SizedBox(height: AppTokens.space4),
+            FilledButton.icon(onPressed: onAddDevice, icon: const Icon(Icons.add), label: const Text('เพิ่มอุปกรณ์')),
+          ],
         ],
       ),
     );

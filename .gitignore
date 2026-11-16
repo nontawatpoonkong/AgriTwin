@@ -23,3 +23,14 @@ app/.flutter-plugins-dependencies
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Generated or secret infrastructure files (templates end in .example and are committed)
+backend/secrets/
+infra/mosquitto/generated/
+infra/mosquitto/certs/
+infra/mosquitto/service.passwd
+infra/mosquitto/mosquitto.prod.conf
+infra/mediamtx/mediamtx.yml
+infra/wireguard/*.conf
+infra/docker-compose.prod.yml
+*.key

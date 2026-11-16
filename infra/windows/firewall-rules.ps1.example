@@ -1,0 +1,23 @@
+# Windows Server firewall rules for the Home Server (docs/CELLULAR_NETWORK.md, docs/VPN_CAMERA_STREAMING.md).
+# EXAMPLE ONLY: review, adapt the interface alias and subnets, and run it yourself as Administrator.
+# Nothing here is applied automatically. Run once per rule set; remove with Remove-NetFirewallRule -Group AgriTwin.
+
+$vpn = "10.88.0.0/24"      # WireGuard tunnel subnet
+$plots = "10.89.0.0/16"    # all plot LANs behind the 4G routers
+$lan = "192.168.1.0/24"    # home LAN (phones running the app at home) - change to yours
+
+# MQTT over TLS for field nodes: from the VPN/plots only (never from the Internet).
+New-NetFirewallRule -Group AgriTwin -DisplayName "AgriTwin MQTT TLS (VPN)" -Direction Inbound -Protocol TCP -LocalPort 8883 -RemoteAddress $vpn,$plots -Action Allow
+
+# FastAPI for the app: home LAN and VPN only (put a TLS reverse proxy in front before any wider access).
+New-NetFirewallRule -Group AgriTwin -DisplayName "AgriTwin API" -Direction Inbound -Protocol TCP -LocalPort 8000 -RemoteAddress $lan,$vpn -Action Allow
+
+# MediaMTX WebRTC/HLS for the app (only if live video is deployed). WebRTC media also needs UDP 8189.
+New-NetFirewallRule -Group AgriTwin -DisplayName "AgriTwin video HLS/WebRTC" -Direction Inbound -Protocol TCP -LocalPort 8888,8889 -RemoteAddress $lan,$vpn -Action Allow
+New-NetFirewallRule -Group AgriTwin -DisplayName "AgriTwin video WebRTC UDP" -Direction Inbound -Protocol UDP -LocalPort 8189 -RemoteAddress $lan,$vpn -Action Allow
+
+# WireGuard listen port, only when the Home Server is the hub (Option A) and the home router forwards UDP 51820.
+# New-NetFirewallRule -Group AgriTwin -DisplayName "AgriTwin WireGuard" -Direction Inbound -Protocol UDP -LocalPort 51820 -Action Allow
+
+# Not opened anywhere: PostgreSQL 5433, MQTT 1883 (backend only, loopback), camera RTSP 554 and ONVIF 2020
+# (they stay on the plot LAN and are reached by the server through the tunnel).

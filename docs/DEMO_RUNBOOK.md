@@ -1,5 +1,9 @@
 # AgriTwin — คู่มือเดโมสั้น
 
+> **หมายเหตุ 16 พ.ย. 2569:** คู่มือนี้เขียนสำหรับ slice 1 ก่อนมีระบบ login หลังย้ายสถาปัตยกรรม (`docs/ARCHITECTURE.md`)
+> ต้องสร้างบัญชีด้วย `python -m app.cli create-user` และตั้ง `ALLOW_SIMULATED_AUTOREGISTER=true` กับ
+> `SHARE_UNOWNED_SIMULATED_DEVICES=true` ในฐาน demo ก่อน แล้ว smoke test ต้องใส่ `--email` ด้วย
+
 ชุดหลักฐานและขั้นตอนนี้อ้างอิงโค้ดที่ทดสอบจาก commit
 `125d912d13467b154c50c41c65e8a743e3ebc9ec`
 

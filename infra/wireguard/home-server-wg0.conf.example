@@ -1,0 +1,15 @@
+# Home Server as a WireGuard CLIENT of a VPS hub (Option B, home line behind CGNAT). docs/CELLULAR_NETWORK.md
+# On Windows Server: WireGuard for Windows, "Add empty tunnel", paste this with real keys.
+# NOT TESTED. Placeholders only; never commit the real file.
+
+[Interface]
+Address = 10.88.0.2/24
+PrivateKey = <HOME_SERVER_PRIVATE_KEY>
+
+[Peer]
+PublicKey = <HUB_PUBLIC_KEY>
+Endpoint = <VPS_PUBLIC_IP_OR_NAME>:51820
+# Only the VPN and plot subnets go through the tunnel (split tunnel): normal Internet traffic stays local.
+AllowedIPs = 10.88.0.0/24, 10.89.0.0/16
+# Keeps the NAT mapping of the home router / CGNAT open so plots can reach the server at any time.
+PersistentKeepalive = 25

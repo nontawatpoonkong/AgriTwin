@@ -114,6 +114,29 @@ class AppTokens {
   // ---- Layout ----
   static const double wideBreakpoint = 720;
 
+  // ---- Forms, maps, camera (derived: the design has no sign-in, add-device, map or camera screens) ----
+  static const double formMaxWidth = 420;
+  static const double mapHeight = 260; // plot preview on detail screens
+  static const double mapVertexSize = 22;
+  static const double mapVertexSelectedSize = 30;
+  static const double mapBorderWidth = 2.5;
+  static const double mapInitialZoom = 6; // whole of Thailand when there is nothing to show yet
+  static const double mapPlotZoom = 17;
+  static const Color mapPolygonFill = Color(0x33176B4D); // 20 % primary
+  static const Color mapPolygonBorder = primary;
+  static const Color mapPolygonInvalid = error;
+  static const Color mapPolygonInvalidFill = Color(0x33D85A5A); // 20 % error
+  static const Color mapVertex = surface;
+  static const Color mapVertexBorder = primary;
+  static const Color mapVertexSelected = warning;
+  static const Color mapAttributionBg = Color(0xD9FFFFFF); // 85 % white over the map
+  static const double ptzButtonSize = 56;
+  static const double videoAspectRatio = 16 / 9;
+  static const Color videoPlaceholderBg = textPrimary;
+  static const Color videoPlaceholderFg = onPrimaryMuted;
+  static const Color chipNeutralBg = segmentTrack;
+  static const Color chipNeutralFg = textSecondary;
+
   // ---- Charts ----
   static const double chartHeight = 170; // sensor page
   static const double trendChartHeight = 76; // dashboard trend card

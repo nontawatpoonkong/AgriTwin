@@ -1,25 +1,32 @@
 # AgriTwin
 
-**Vertical Slice 1 (v0.1.0)**
+**Vertical Slice 1 (v0.1.0) + สถาปัตยกรรมแบบไม่มี Gateway และ Device-first (กำลังพัฒนา)**
 
 
 แพลตฟอร์มติดตามพื้นที่เกษตรหลายแปลงด้วย IoT (โครงการวิจัย RMUTI) — **ต้นแบบระหว่างพัฒนา ข้อมูลที่แสดงตอนนี้เป็นข้อมูลจำลอง**
 
-Slice นี้พิสูจน์เส้นทางข้อมูลหลักตั้งแต่ต้นจนจบ:
+เส้นทางข้อมูล (ดู `docs/ARCHITECTURE.md`):
 
 ```
-simulator ──MQTT──▶ Mosquitto ──▶ FastAPI (ingest) ──▶ PostgreSQL ──REST──▶ Flutter Dashboard
+ESP32 ──Wi-Fi──▶ Cudy LT300 ──AIS 4G + WireGuard──▶ Mosquitto ──▶ FastAPI ──▶ PostgreSQL ──REST──▶ Flutter
+simulator ──MQTT (พัฒนา)──▶ Mosquitto ──▶ ...
 ```
+
+ผู้ใช้ login แล้วเพิ่มอุปกรณ์ด้วยรหัสบนฉลากได้ทันที **ไม่ต้องสร้างฟาร์มหรือแปลงก่อน** แล้ววาดขอบเขตแปลงบนแผนที่และผูกอุปกรณ์ทีหลัง
+**ยังไม่ได้ทดสอบกับฮาร์ดแวร์จริง** (ESP32, Cudy LT300, ซิม AIS, กล้อง Tapo, เครื่องวัด NPK) และยังไม่มี firmware ใน repo
 
 | ทำแล้ว | ยังไม่ทำ (ดู `docs/NEXT_TASKS.md`) |
 |---|---|
-| Contract v1 (device ID, เวลา, ชนิดเซนเซอร์, ค่า, หน่วย, source) | Home Gateway จริง (LoRa) |
+| Contract v1 (device ID, เวลา, ชนิดเซนเซอร์, ค่า, หน่วย, source) และ status/ack | firmware ESP32 และเครื่องวัด NPK |
+| Login, เพิ่มอุปกรณ์ด้วย claim code, รหัส MQTT ต่ออุปกรณ์, ACL | สแกน QR, ตั้ง Wi-Fi ผ่านแอป, BLE, ภาพสดในแอป |
+| วาดแปลงบนแผนที่ OSM, พื้นที่เป็นไร่, ผูก/ย้ายอุปกรณ์พร้อมประวัติ | ทดสอบ 4G/VPN/กล้องจริง และ deploy Home Server |
+| API ของ NPK แบบออฟไลน์ (ส่งซ้ำได้), กล้อง (สถานะ, PTZ, token วิดีโอ) | Farm (ไม่บังคับ) |
 | ตรวจ schema, กันข้อมูลซ้ำ, กักข้อมูลผิดรูป, quality flag | Farm/Plot (BE-4) |
 | Dashboard ค่าล่าสุด + ป้าย "ข้อมูลจำลอง" + สถานะออนไลน์ | ดีไซน์ตาม Kaset App (รอภาพอ้างอิง) |
 | Migration up/down, test, smoke test | MQTT auth, deploy Home Server |
 | กราฟย้อนหลัง 24 ชม./7 วัน/30 วัน และ UI ตาม Figma concept ของโปรเจกต์ (Dashboard, หน้าข้อมูลเซนเซอร์) | แถบเมนูล่าง, หน้าแปลง และส่วนใน Figma ที่ยังไม่มีข้อมูลรองรับ (UI-3 ถึง UI-6) |
 
-ไม่อยู่ในรอบนี้: Camera/360, NPK, AI, 3D
+ไม่อยู่ในรอบนี้: 360, AI, 3D
 
 ## โครงสร้างโปรเจกต์
 
@@ -38,7 +45,7 @@ agritwin/
 │  ├─ migrations/          ← Alembic
 │  ├─ scripts/smoke_test.py
 │  └─ tests/
-├─ simulator/simulate.py   ← จำลอง Field Node/Gateway ส่ง MQTT
+├─ simulator/simulate.py   ← จำลอง Field Node ส่ง MQTT (มี status/LWT ด้วย --status)
 └─ app/                    ← Flutter (lib/, test/; platform folders สร้างด้วย flutter create)
 ```
 
@@ -70,6 +77,7 @@ py -3.12 -m venv .venv
 pip install -r requirements-dev.txt
 copy .env.example .env                                # แก้ change-me ใน DATABASE_URL/TEST_DATABASE_URL ให้ตรง infra\.env
 alembic upgrade head                                  # สร้างตาราง
+python -m app.cli create-user --email you@example.com  # ครั้งแรก: ตั้งรหัสผ่านเอง (ใช้ login ในแอป)
 uvicorn app.main:app --reload --port 8000
 ```
 เปิด http://localhost:8000/api/v1/health แล้วต้องเห็น `"database":"up","mqtt":"connected"` ส่วนเอกสาร API อยู่ที่ http://localhost:8000/docs
@@ -93,7 +101,7 @@ HTTP client ของ Dart (`package:http`) ไม่ได้อ่านนโ
 | # | ทดสอบ | คำสั่ง | ผลที่ต้องได้ |
 |---|---|---|---|
 | 1 | Backend unit + integration + migration | `cd backend` → `pytest -v` | ผ่านทั้งหมด (integration test ใช้ฐาน `agritwin_test` และจะล้างข้อมูลในฐานนั้นทุกครั้ง) |
-| 2 | End-to-end MQTT → DB → API | `cd backend` → `python scripts/smoke_test.py` (ต้องรัน API อยู่) | `PASS: value travelled ...` |
+| 2 | End-to-end MQTT → DB → API | `cd backend` → `python scripts/smoke_test.py --email you@example.com` (ต้องรัน API อยู่ และตั้ง `SHARE_UNOWNED_SIMULATED_DEVICES=true`) | `PASS: value travelled ...` |
 | 3 | ข้อมูลผิดรูปถูกกัก | `simulator\simulate.py --count 1 --bad` | `/api/v1/health` ค่า `rejected` เพิ่มขึ้น และ Dashboard ไม่เปลี่ยน |
 | 4 | ข้อมูลซ้ำถูกข้าม | `simulator\simulate.py --count 1 --duplicate` | ค่า `duplicate` เพิ่มขึ้น |
 | 5 | อุปกรณ์ offline | หยุด simulator แล้วรอ 3 นาที | การ์ดเปลี่ยนเป็น "ออฟไลน์" |

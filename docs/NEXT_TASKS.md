@@ -3,7 +3,48 @@
 แต่ละงานเล็กพอจะสั่ง Codex หรือ Claude ได้ทีละข้อ ให้ใช้คำสั่งรูปแบบ "ทำงาน `<ID>` ตาม docs/NEXT_TASKS.md และ AGENTS.md"
 เมื่อเสร็จแล้วให้เปลี่ยน `[ ]` เป็น `[x]` และแนบหลักฐานตาม Definition of Done ในแผน Sprint (log, screenshot หรือผล test)
 
-**นอกขอบเขตรอบนี้:** Camera/360, NPK/pH/EC + BLE, AI Insight, 3D ห้ามเพิ่มจนกว่าจะมีงานใหม่ระบุชัด
+**นอกขอบเขตรอบนี้:** 360, AI Insight, 3D ห้ามเพิ่มจนกว่าจะมีงานใหม่ระบุชัด (กล้องและ NPK อยู่ในขอบเขตตั้งแต่งานย้ายสถาปัตยกรรม 16 พ.ย. 2569)
+
+## สถาปัตยกรรมไม่มี Gateway และ Device-first (16 พ.ย. 2569, branch `feat/arch-4g-device-first`)
+
+ESP32 → Wi-Fi → Cudy LT300 → AIS 4G → WireGuard → Mosquitto → FastAPI → PostgreSQL → Flutter (ดู `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE_DECISIONS.md`)
+ยังไม่ได้ทดสอบกับฮาร์ดแวร์จริงข้อใดเลย ทุก test ใช้ตัวจำลอง ยังไม่ได้ commit
+
+**ทำแล้ว (test ผ่าน 16 พ.ย. 2569: pytest 156, flutter test 94, flutter analyze 0 issue)**
+- [x] **MIG-1 Migration 0002** users, sessions, registry/lifecycle ของอุปกรณ์, plots (GeoJSON), ประวัติการผูกแปลง, NPK, กล้อง, `seq` เป็น BIGINT ข้อมูลเดิมไม่หาย (มี test upgrade/downgrade พร้อมข้อมูล)
+- [x] **MIG-2 Login** อีเมล + รหัสผ่าน (scrypt) token แบบสุ่ม สร้างบัญชีด้วย `python -m app.cli create-user` ทุก endpoint ต้อง login ยกเว้น health
+- [x] **MIG-3 Add Device ไม่ต้องมีฟาร์มหรือแปลง** claim code บนฉลาก ล็อกเมื่อผิดซ้ำ รหัส MQTT ต่ออุปกรณ์ (hash แบบ Mosquitto) ปิด/ออกรหัสใหม่ได้
+- [x] **MIG-4 Ingest แบบไม่มี Gateway** ตรวจ registry และ `source`, status/LWT, ack หลัง commit, ไม่ต้องมี plot_id
+- [x] **MIG-5 แปลง** ตรวจ polygon, พื้นที่บนทรงรีเป็นไร่, สร้างแปลงพร้อมผูกอุปกรณ์, ย้ายแปลงโดยประวัติไม่เสีย, อ่านค่าตามแปลง
+- [x] **MIG-6 NPK API** บันทึกโดยไม่มีแปลง, ส่งซ้ำเป็น duplicate, เนื้อหาต่างเป็น conflict, ผูกแปลงทีหลัง
+- [x] **MIG-7 กล้อง API** ลงทะเบียน (IP ส่วนตัวเท่านั้น), เก็บรหัสนอกฐานและนอก Git, สถานะ, PTZ ผ่าน ONVIF, token สำหรับ MediaMTX
+- [x] **MIG-8 Mosquitto** สร้าง `password_file`/`acl_file` จาก registry (`app.cli mqtt-sync`) และ template ของ production (TLS 8883)
+- [x] **MIG-9 Flutter** login, Dashboard อุปกรณ์ (เพิ่มอุปกรณ์, ป้ายการผูกแปลง), รายละเอียดอุปกรณ์, ตัววาดแปลงบนแผนที่ OSM (`flutter_map` 8.3.2, `latlong2` 0.10.1), รายการ/รายละเอียดแปลง, กล้อง (สถานะ + PTZ), NPK
+- [x] **MIG-10 เอกสาร** ARCHITECTURE, DATA_CONTRACT, ARCHITECTURE_DECISIONS, DEVICE_PROVISIONING, CELLULAR_NETWORK, VPN_CAMERA_STREAMING, PLOT_MAPPING, NPK_OFFLINE_SYNC และป้าย legacy ของ GW-1/GW-2
+
+**ต้องให้เจ้าของตัดสิน**
+- [ ] **DEC-1 ค่า `source` ของข้อมูลจริง** ตอนนี้ใช้ `device` (ค่าเริ่มต้นที่ Claude เลือก เพราะยังไม่ได้รับคำตอบ) และแก้ AGENTS.md ข้อ 4 แล้ว ถ้าต้องการใช้ `gateway` ต่อให้แจ้ง
+- [ ] **DEC-2 อนุญาต package** สแกน QR (`mobile_scanner`), BLE (`flutter_blue_plus`), ตัวเล่นวิดีโอ (`flutter_webrtc` หรือ `video_player`), เก็บ token อย่างปลอดภัย (`flutter_secure_storage`), ตำแหน่ง GPS (`geolocator`) ยังไม่เพิ่มตามคำสั่ง 16 พ.ย. 2569
+- [ ] **DEC-3 hub ของ WireGuard** Home Server (ต้องมี IP สาธารณะ) หรือ VPS (มีค่าใช้จ่าย) ดู `docs/CELLULAR_NETWORK.md` ข้อ 3
+- [ ] **DEC-4 ESP-IDF หรือ Arduino** สำหรับ firmware ของ ESP32 (เดิมคือ Q-13 ของ GW-2)
+
+**ต้องทดสอบกับฮาร์ดแวร์จริง (ยังไม่ได้ทำเลย)**
+- [ ] **HW-1 Cudy LT300** ยืนยันรุ่น V3.0, firmware, เปลี่ยน LAN เป็น `10.89.N.1/24`, WireGuard client (split tunnel, keepalive, ต่อใหม่เองหลังเน็ตหลุด) และ**ทราฟฟิกจาก tunnel เข้า LAN** (จำเป็นสำหรับกล้อง)
+- [ ] **HW-2 ซิม AIS** ตรวจว่าเป็น CGNAT หรือไม่ วัดปริมาณข้อมูลจริงของ telemetry และวิดีโอ
+- [ ] **HW-3 ESP32** firmware ตาม `docs/DEVICE_PROVISIONING.md` ข้อ 4 (SNTP, บัฟเฟอร์ใน flash, LWT, ack, backoff, TLS) และวิธีส่ง Wi-Fi + รหัส MQTT (SoftAP ต่ออุปกรณ์ หรือ BLE Security 2)
+- [ ] **HW-4 Tapo C510W** Camera Account, RTSP stream1/stream2 ผ่าน VPN, ONVIF PTZ จริง, bitrate และกำลังไฟ
+- [ ] **HW-5 MediaMTX** ติดตั้งตาม `infra/mediamtx/mediamtx.yml.example` ตรวจชื่อ field ของ HTTP auth กับรุ่นที่ใช้ และวัดความหน่วง
+- [ ] **HW-6 เครื่องวัด NPK** firmware ที่เก็บค่าลง flash ก่อนส่ง, GATT service ตาม `docs/NPK_OFFLINE_SYNC.md` ข้อ 4, หน่วยของเซนเซอร์จากเอกสารจริง
+
+**งานต่อ (ไม่ต้องรอฮาร์ดแวร์)**
+- [ ] **NEXT-1 TLS ของ MQTT และ deploy** certificate, `docker-compose.prod.yml`, firewall, สำรองฐานข้อมูล (รวมกับ OPS-1)
+- [ ] **NEXT-2 จำกัดการ login ผิด** ต่อบัญชี/IP (claim code จำกัดแล้ว)
+- [ ] **NEXT-3 เข้ารหัสไฟล์รหัสกล้อง** (Windows DPAPI หรือ `cryptography` ต้องขออนุญาต package)
+- [ ] **NEXT-4 Mosquitto dynamic security** เพื่อยกเลิกรหัสได้ทันทีโดยไม่ต้อง reload (ทางเลือกแทน `mqtt-sync`)
+- [ ] **NEXT-5 contract v1.1** field แบบไม่บังคับ `boot_id`, `link.rssi_dbm` และปรับคำอธิบาย `test`
+- [ ] **NEXT-6 Farm แบบไม่บังคับ** เพิ่ม `plots.farm_id` nullable เมื่อต้องการจัดกลุ่มแปลง (ส่วนที่เหลือของ BE-4)
+- [ ] **NEXT-7 คิว NPK ในแอป** เก็บรายการ pending ข้ามการปิดแอป (ต้องมี package เก็บข้อมูล) และอัปโหลดแบบ batch ที่มีอยู่แล้ว
+- [ ] **NEXT-8 Demo runbook และหลักฐานชุดใหม่** หลักฐาน S1 เดิมไม่มี login ต้องเก็บหลักฐานใหม่หลัง merge
 
 ## สถานะ Slice 1 (9 พ.ย. 2569)
 
@@ -103,18 +144,20 @@
 - [x] **BE-1 History API** `GET /api/v1/devices/{id}/readings?sensor_type=&from=&to=&limit=` (limit สูงสุด 5000, เรียงตามเวลา) พร้อม test และอัปเดต DATA_CONTRACT.md
   ผล (10 พ.ย. 2569): `from` รวมขอบ `to` ไม่รวมขอบ, `limit` ค่าเริ่มต้น 1000 (1–5000), ข้อมูลเกิน limit ได้ค่าล่าสุดพร้อม `truncated`, 404/422 ตามเอกสาร มี test 21 ข้อ (pytest รวม 55 ข้อ) และ pytest จะหยุดเองถ้า `TEST_DATABASE_URL` ไม่ได้ชี้ไปที่ฐาน `*_test`
 - [ ] **BE-2 Rejects API** `GET /api/v1/ingest/rejects?limit=50` สำหรับ debug ตอนต่อ Gateway จริง
-- [ ] **BE-3 MQTT auth + ACL** ตั้ง Mosquitto ให้ใช้ `password_file` + `acl_file` โดย gateway publish ได้เฉพาะ `agritwin/+/devices/+/telemetry` และ backend subscribe ได้ ใส่ secret ใน `.env` เท่านั้น
+- [ ] **BE-3 MQTT auth + ACL** *(16 พ.ย. 2569: เปลี่ยนเป็นบัญชีต่ออุปกรณ์ ตัวสร้างไฟล์ทำแล้วใน MIG-8 เหลือ TLS และติดตั้งจริง ข้อความเดิมด้านล่างเป็นแผนยุค Gateway)* ตั้ง Mosquitto ให้ใช้ `password_file` + `acl_file` โดย gateway publish ได้เฉพาะ `agritwin/+/devices/+/telemetry` และ backend subscribe ได้ ใส่ secret ใน `.env` เท่านั้น
   - **ต้องปรับร่วมกับ GW-2 ภายใต้ Q-11 (บันทึก 12 พ.ย. 2569 ยังไม่แก้ ACL):** ข้อความของงานนี้และตัวอย่าง ACL ในแผน BE-3 ใช้ topic v1 (`agritwin/+/devices/+/telemetry`) แต่ GW-2 อนุมัติให้ Gateway จริงใช้ topic G-2 (D-5) `agritwin/{env}/gateways/{gateway_id}/devices/{device_id}/telemetry` ส่วน simulator และ smoke test ยังใช้ topic v1 รูปแบบ ACL ต้องตกลงกับผู้ทำ BE-3 ก่อนแก้
   - **broker ทดสอบบน LAN (GW-2 Q-15):** Gateway ทดสอบต้องส่งข้อมูล S0 ผ่าน broker ทดสอบบน LAN ที่มี authentication และ ACL แยกจาก production และห้าม anonymous บน LAN ซึ่งแผน BE-3 ยังไม่มี (BE3-D05 ให้ anonymous เฉพาะ broker ทดสอบที่เข้าได้จาก `127.0.0.1`) รายละเอียดและ TLS ตกลงใน Q-11
-- [ ] **BE-4 Farm / Plot / Device assignment** (S3) ทำ migration 0002 + CRUD + audit fields และผูก device กับ plot ตามช่วงเวลา
+- [ ] **BE-4 Farm / Plot / Device assignment** *(16 พ.ย. 2569: Plot และ Device assignment ทำแล้วใน MIG-1/MIG-5 ส่วน Farm ย้ายไป NEXT-6)* (S3) ทำ migration 0002 + CRUD + audit fields และผูก device กับ plot ตามช่วงเวลา
 - [ ] **BE-5 ตาราง latest** เมื่อ `sensor_readings` มีมากกว่า ~1 ล้านแถว หรือ `/dashboard/latest` ช้ากว่า 200 ms
 - [ ] **BE-6 รวมข้อมูลย้อนหลังเป็นช่วง** (ข้อเสนอจาก BE-1) เพิ่มพารามิเตอร์ เช่น `bucket=1h` ให้ History API ส่งค่าเฉลี่ย/ต่ำสุด/สูงสุดต่อช่วง เพื่อให้กราฟ 7 วันครอบคลุมทั้งช่วงแม้ข้อมูลเกิน 5000 ค่า และยังบอกได้ว่าแต่ละช่วงมีข้อมูลที่ไม่ใช่ `gateway` หรือไม่
-- [ ] **BE-7 Gateway ที่มีสิทธิ์และการเพิ่ม Field Node** (เสนอจาก GW-1 ทำหลังเลือกเส้นทาง)
+- [ ] **BE-7 Gateway ที่มีสิทธิ์และการเพิ่ม Field Node** *(16 พ.ย. 2569: ถูกแทนด้วย claim code + บัญชี MQTT ต่ออุปกรณ์ ใน MIG-3)* (เสนอจาก GW-1 ทำหลังเลือกเส้นทาง)
   - **กติกาของผลิตภัณฑ์:** เซิร์ฟเวอร์ต้องยืนยันว่า Gateway มีสิทธิ์ก่อนยอมให้เพิ่ม Field Node ใหม่
   - **สิ่งที่ต้องทำ:** ที่ลงทะเบียน Gateway, หยุดเพิ่มอุปกรณ์อัตโนมัติสำหรับข้อมูล `source: "gateway"` (simulator และ test ยังเพิ่มอัตโนมัติได้), migration ที่มี downgrade และ test
   - **ยังไม่ตัดสิน:** วิธีผูก node กับ Gateway และนิยามของ "มีสิทธิ์" ซึ่งขึ้นกับเส้นทาง ถ้าต้องใส่ตัวระบุ Gateway ใน topic หรือ payload ต้องทำตาม DATA_CONTRACT.md §6 (ดู `docs/GW-1_GATEWAY_PLAN.md` หัวข้อ 2)
 
-## Gateway / IoT (ทำร่วมกับคนทำ Hardware)
+## Gateway / IoT (ทำร่วมกับคนทำ Hardware) — LEGACY ตั้งแต่ 16 พ.ย. 2569
+
+งาน GW-1, GW-2 และ GW-4 ถูกแทนด้วยสถาปัตยกรรมไม่มี Gateway (ด้านบน) เก็บไว้เป็นประวัติ ส่วน GW-3 (status topic) ทำแล้วใน MIG-4
 
 - [ ] **GW-1 เลือกเส้นทาง Gateway** ระหว่างแบบ A (serial bridge) หรือ B (LoRaWAN + ChirpStack) ตาม `docs/ARCHITECTURE.md`
   เสร็จเมื่อ: มีสคริปต์ bridge/adapter ที่ publish contract v1 ด้วย `source: "gateway"`, เก็บคิวเมื่อ MQTT หลุดแล้วส่งซ้ำ และ smoke test ผ่านด้วยข้อมูลจริง 1 node
@@ -129,7 +172,7 @@
   - **คำตอบ Q-15 ถึง Q-18 (12 พ.ย. 2569, หัวข้อ 1.7):** ข้อมูล S0 ส่งผ่าน broker ทดสอบบน LAN ที่มี authentication และ ACL แยกจาก production (ห้าม anonymous บน LAN) และใช้ `source: "test"`, W = 512, T_min = 9 วินาที, ค่าเผื่อ 5 วินาที และ timeout 60 นาทีเป็นค่าตั้งต้นชั่วคราว, ก่อน Q-1 ทำได้เฉพาะงานที่ไม่ส่งคลื่นพร้อมข้อป้องกัน (B-1, B-17) และ frame แรกของ `binding_epoch` ใหม่เป็นฐานของฝนพร้อมกรณีทดสอบ (U-17)
   - **สิ่งที่รออยู่:** คำตอบเรื่องย่านความถี่และกำลังส่งตามกฎหมาย (Q-1) ซึ่งก่อนได้คำตอบห้ามส่งคลื่นจริงทุกกรณี, การตกลงกับ BE-3 (Q-11) รวม topic G-2 และ broker ทดสอบบน LAN, การวัดและทบทวนค่าชั่วคราวของ Q-16 ก่อนใช้งานจริง, ฝนเมื่อ state เสีย (Q-19), การปรับคำอธิบาย `source: "test"` ใน `DATA_CONTRACT.md` ตอนทำ v1.1 และคำถามอื่นในหัวข้อ 3.2
   - **จากคู่มือ E22:** อ่าน SNR ไม่ได้ ส่วน RSSI ได้เมื่อเปิด register เจ้าของโครงการจึงอนุมัติ `link.rssi_dbm` และ `link.attempt` แทน `link.snr` (D-11)
-- [ ] **GW-3 Device heartbeat topic** `agritwin/{env}/devices/{id}/status`
+- [x] **GW-3 Device heartbeat topic** `agritwin/{env}/devices/{id}/status` *(ทำใน MIG-4: status แบบ retain และ LWT)*
 - [ ] **GW-4 adapter แบบไม่มีวิทยุ (dry run)** ทำหลังตกลงเส้นทางและรูปแบบ frame หรือ codec กับคนทำ Hardware
   - **ทำ:** อ่าน frame ตัวอย่างหรือ event ตัวอย่างจาก network server แล้วสร้าง contract v1 (`source: "test"` เพราะเป็นข้อมูลตัวอย่าง ไม่ใช่ข้อมูลจริง ตาม `AGENTS.md` ข้อ 4 และ GW-2 หัวข้อ 2.10) publish เข้า broker ของเครื่องพัฒนา
   - **เสร็จเมื่อ:** test ครอบคลุม accepted, duplicate, rejected, คิวตอน MQTT หลุด, `message_id` ไม่ชนหลัง node reboot และ `ts` ไม่เปลี่ยนเมื่อส่งจากคิว โดยไม่เปลี่ยน API contract

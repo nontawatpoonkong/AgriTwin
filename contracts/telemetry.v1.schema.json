@@ -70,7 +70,8 @@
       "enum": [
         "simulator",
         "gateway",
-        "test"
+        "test",
+        "device"
       ],
       "title": "Source",
       "type": "string"

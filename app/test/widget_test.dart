@@ -53,6 +53,15 @@ void main() {
     expect(find.text('อัปเดตล่าสุด 12 วินาทีที่แล้ว'), findsOneWidget);
   });
 
+  testWidgets('real data from a field node (source "device") has no simulated badge', (tester) async {
+    await tester.pumpWidget(
+      _wrap(FakeSource((_) async => DashboardLatest.fromJson(dashboardJson(source: 'device')))),
+    );
+    await tester.pump();
+    expect(find.text('ข้อมูลจำลอง'), findsNothing);
+    expect(find.text('ยังไม่ผูกแปลง'), findsOneWidget); // no plot is shown as a normal state
+  });
+
   testWidgets('real gateway data has no simulated badge', (tester) async {
     await tester.pumpWidget(
       _wrap(FakeSource((_) async => DashboardLatest.fromJson(dashboardJson(source: 'gateway')))),
@@ -90,7 +99,7 @@ void main() {
       _wrap(FakeSource((_) async => DashboardLatest.fromJson(dashboardJson(withDevice: false)))),
     );
     await tester.pump();
-    expect(find.text('ยังไม่มีข้อมูลจากอุปกรณ์'), findsOneWidget);
+    expect(find.text('ยังไม่มีอุปกรณ์'), findsOneWidget);
     expect(find.byType(StatusHero), findsNothing);
   });
 
@@ -240,8 +249,7 @@ void main() {
     expect(find.textContaining('อัปเดตกราฟไม่ได้'), findsOneWidget);
   });
 
-  testWidgets('trend card makes no request while polls fail, then catches up when the API is back',
-      (tester) async {
+  testWidgets('trend card makes no request while polls fail, then catches up when the API is back', (tester) async {
     final history = FakeHistorySource((call) async => call == 0
         ? ReadingHistory.fromJson(historyJson())
         : ReadingHistory.fromJson(historyJson(values: [43.0, 44.0, 45.0], start: DateTime.utc(2026, 11, 10, 9, 20))));

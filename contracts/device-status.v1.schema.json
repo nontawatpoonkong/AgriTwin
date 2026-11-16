@@ -1,0 +1,99 @@
+{
+  "additionalProperties": false,
+  "description": "Payload published (retained) to agritwin/{env}/devices/{device_id}/status, also used as the LWT.",
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "device_id": {
+      "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$",
+      "title": "Device Id",
+      "type": "string"
+    },
+    "state": {
+      "enum": [
+        "online",
+        "offline"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "ts": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Device time of the report; absent in the LWT",
+      "title": "Ts"
+    },
+    "fw_version": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fw Version"
+    },
+    "boot_id": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Boot Id"
+    },
+    "wifi_rssi_dbm": {
+      "anyOf": [
+        {
+          "maximum": 0,
+          "minimum": -127,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Wifi Rssi Dbm"
+    },
+    "buffered": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Readings waiting in the offline buffer",
+      "title": "Buffered"
+    }
+  },
+  "required": [
+    "schema_version",
+    "device_id",
+    "state"
+  ],
+  "title": "StatusV1",
+  "type": "object"
+}

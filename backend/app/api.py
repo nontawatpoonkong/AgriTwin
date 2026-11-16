@@ -1,8 +1,12 @@
-"""REST API v1 used by the Flutter app. Contract documented in docs/DATA_CONTRACT.md."""
+"""REST API v1 used by the Flutter app: health and telemetry reads. Contract: docs/DATA_CONTRACT.md.
+
+Every endpoint except /health needs a signed-in user (Authorization: Bearer <token>) and only shows
+devices that user may see (app/access.py).
+"""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -11,10 +15,12 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
+from .access import DeviceOut, device_out, get_visible_device, open_assignments, visible_devices
+from .auth import current_user
 from .config import get_settings
 from .contract import SENSOR_CATALOG
 from .db import db_ok, get_session
-from .models import Device, SensorReading
+from .models import Device, SensorReading, User
 
 router = APIRouter(prefix="/api/v1")
 
@@ -55,14 +61,6 @@ class ReadingHistoryOut(BaseModel):
     readings: list[ReadingOut]
 
 
-class DeviceOut(BaseModel):
-    device_id: str
-    display_name: str | None
-    status: Literal["online", "offline"]
-    last_seen_at: datetime
-    last_source: str
-
-
 class DeviceLatestOut(DeviceOut):
     readings: list[LatestReadingOut]
 
@@ -74,23 +72,15 @@ class DashboardLatestOut(BaseModel):
 
 
 # ---------- helpers ----------
-def _device_out(d: Device, now: datetime) -> dict:
-    limit = timedelta(seconds=get_settings().device_offline_after_seconds)
-    return {
-        "device_id": d.device_id,
-        "display_name": d.display_name,
-        "status": "online" if now - d.last_seen_at <= limit else "offline",
-        "last_seen_at": d.last_seen_at,
-        "last_source": d.last_source,
-    }
-
-
-def _latest_readings(session: Session, device_id: str | None = None) -> dict[str, list[LatestReadingOut]]:
-    """Latest value per (device, sensor_type) by measurement time, so late/out-of-order
-    messages from a gateway queue never overwrite newer values."""
+def latest_readings(session: Session, device_ids: list[str]) -> dict[str, list[LatestReadingOut]]:
+    """Latest value per (device, sensor_type) by measurement time, so late/out-of-order messages
+    from a device's offline buffer never overwrite newer values."""
+    if not device_ids:
+        return {}
     stmt = (
         select(SensorReading)
         .ext(distinct_on(SensorReading.device_id, SensorReading.sensor_type))
+        .where(SensorReading.device_id.in_(device_ids))
         .order_by(
             SensorReading.device_id,
             SensorReading.sensor_type,
@@ -98,12 +88,35 @@ def _latest_readings(session: Session, device_id: str | None = None) -> dict[str
             SensorReading.id.desc(),
         )
     )
-    if device_id is not None:
-        stmt = stmt.where(SensorReading.device_id == device_id)
     out: dict[str, list[LatestReadingOut]] = {}
     for r in session.scalars(stmt):
         out.setdefault(r.device_id, []).append(LatestReadingOut.model_validate(r, from_attributes=True))
     return out
+
+
+def check_time_range(from_: datetime | None, to: datetime | None) -> None:
+    for name, value in (("from", from_), ("to", to)):
+        if value is not None and value.utcoffset() is None:
+            raise HTTPException(status_code=422, detail=f"'{name}' must include a timezone, e.g. 2026-11-09T13:00:00Z")
+    if from_ is not None and to is not None and from_ >= to:
+        raise HTTPException(status_code=422, detail="'from' must be earlier than 'to'")
+
+
+def check_sensor_type(sensor_type: str | None) -> None:
+    if sensor_type is not None and sensor_type not in SENSOR_CATALOG:
+        raise HTTPException(
+            status_code=422, detail=f"unknown sensor_type '{sensor_type}'; allowed: {sorted(SENSOR_CATALOG)}"
+        )
+
+
+def devices_with_latest(session: Session, user: User, devices: list[Device]) -> list[dict]:
+    now = datetime.now(timezone.utc)
+    ids = [d.device_id for d in devices]
+    plots = open_assignments(session, ids)
+    latest = latest_readings(session, ids)
+    return [
+        {**device_out(d, user, now, plots).model_dump(), "readings": latest.get(d.device_id, [])} for d in devices
+    ]
 
 
 # ---------- endpoints ----------
@@ -127,20 +140,17 @@ def health(request: Request) -> HealthOut:
 
 
 @router.get("/devices", response_model=list[DeviceOut])
-def list_devices(session: Session = Depends(get_session)):
+def list_devices(user: User = Depends(current_user), session: Session = Depends(get_session)):
     now = datetime.now(timezone.utc)
-    devices = session.scalars(select(Device).order_by(Device.device_id))
-    return [_device_out(d, now) for d in devices]
+    devices = list(session.scalars(visible_devices(user).order_by(Device.device_id)))
+    plots = open_assignments(session, [d.device_id for d in devices])
+    return [device_out(d, user, now, plots) for d in devices]
 
 
 @router.get("/devices/{device_id}/latest", response_model=DeviceLatestOut)
-def device_latest(device_id: str, session: Session = Depends(get_session)):
-    device = session.get(Device, device_id)
-    if device is None:
-        raise HTTPException(status_code=404, detail=f"device '{device_id}' not found")
-    now = datetime.now(timezone.utc)
-    readings = _latest_readings(session, device_id).get(device_id, [])
-    return {**_device_out(device, now), "readings": readings}
+def device_latest(device_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    device = get_visible_device(session, user, device_id)
+    return devices_with_latest(session, user, [device])[0]
 
 
 @router.get("/devices/{device_id}/readings", response_model=ReadingHistoryOut)
@@ -152,26 +162,17 @@ def device_readings(
     ),
     to: datetime | None = Query(None, description="Exclusive upper bound on measured_at, ISO 8601 with timezone"),
     limit: int = Query(HISTORY_DEFAULT_LIMIT, ge=1, le=HISTORY_MAX_LIMIT),
+    user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ):
-    """Readings of one device, oldest first.
+    """Readings of one device, oldest first, whatever plot it was in.
 
     When more than `limit` readings match, the newest `limit` of them are returned and `truncated`
     is true; older ones can be fetched by passing the first returned `measured_at` as `to`.
     """
-    if sensor_type is not None and sensor_type not in SENSOR_CATALOG:
-        raise HTTPException(
-            status_code=422, detail=f"unknown sensor_type '{sensor_type}'; allowed: {sorted(SENSOR_CATALOG)}"
-        )
-    for name, value in (("from", from_), ("to", to)):
-        if value is not None and value.utcoffset() is None:
-            raise HTTPException(
-                status_code=422, detail=f"'{name}' must include a timezone, e.g. 2026-11-09T13:00:00Z"
-            )
-    if from_ is not None and to is not None and from_ >= to:
-        raise HTTPException(status_code=422, detail="'from' must be earlier than 'to'")
-    if session.get(Device, device_id) is None:
-        raise HTTPException(status_code=404, detail=f"device '{device_id}' not found")
+    check_sensor_type(sensor_type)
+    check_time_range(from_, to)
+    get_visible_device(session, user, device_id)
 
     stmt = select(SensorReading).where(SensorReading.device_id == device_id)
     if sensor_type is not None:
@@ -197,13 +198,11 @@ def device_readings(
 
 
 @router.get("/dashboard/latest", response_model=DashboardLatestOut)
-def dashboard_latest(session: Session = Depends(get_session)):
-    """Everything the dashboard needs in one call."""
-    now = datetime.now(timezone.utc)
-    latest = _latest_readings(session)
-    devices = session.scalars(select(Device).order_by(Device.device_id))
+def dashboard_latest(user: User = Depends(current_user), session: Session = Depends(get_session)):
+    """Everything the dashboard needs in one call: the user's devices, with or without a plot."""
+    devices = list(session.scalars(visible_devices(user).order_by(Device.device_id)))
     return {
-        "server_time": now,
+        "server_time": datetime.now(timezone.utc),
         "offline_after_seconds": get_settings().device_offline_after_seconds,
-        "devices": [{**_device_out(d, now), "readings": latest.get(d.device_id, [])} for d in devices],
+        "devices": devices_with_latest(session, user, devices),
     }
